@@ -47,8 +47,11 @@ docs/live-verification/raw/
 docs/live-verification/*.log
 
 # Claude Code's per-clone session state -- machine-local session ids and absolute temp paths, of no
-# value to anyone else and stale the moment it is shared.
-.claude/
+# value to anyone else and stale the moment it is shared. The one exception is .claude/settings.json:
+# the shared project rule that keeps the autonomous sessions to the Microsoft Learn and Claude Docs
+# connectors (deniedMcpServers), so every clone, worktree and machine gets it.
+.claude/*
+!.claude/settings.json
 
 # Neither block untracks anything: .gitignore never does. The checklists under
 # docs/live-verification/ stay tracked deliberately -- they are the verification record, and only
