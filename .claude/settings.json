@@ -1,0 +1,24 @@
+{
+  "deniedMcpServers": [
+    { "serverName": "claude.ai Cloudfactory" },
+    { "serverName": "claude.ai Gmail" },
+    { "serverName": "claude.ai Google Calendar" },
+    { "serverName": "claude.ai Google Docs" },
+    { "serverName": "claude.ai Google Drive" },
+    { "serverName": "claude.ai Google Sheets" },
+    { "serverName": "claude.ai Google Slides" },
+    { "serverName": "claude.ai Homey MCP" },
+    { "serverName": "claude.ai Microsoft 365" },
+    { "serverName": "claude.ai Spiris" },
+    { "serverUrl": "https://mcp.cloudfactorygroup.com/*" },
+    { "serverUrl": "https://gmailmcp.googleapis.com/*" },
+    { "serverUrl": "https://calendarmcp.googleapis.com/*" },
+    { "serverUrl": "https://docsmcp.googleapis.com/*" },
+    { "serverUrl": "https://drivemcp.googleapis.com/*" },
+    { "serverUrl": "https://sheetsmcp.googleapis.com/*" },
+    { "serverUrl": "https://slidesmcp.googleapis.com/*" },
+    { "serverUrl": "https://mcp.athom.com*" },
+    { "serverUrl": "https://microsoft365.mcp.claude.com/*" },
+    { "serverUrl": "https://mcp.spiris.se/*" }
+  ]
+}
