@@ -4282,7 +4282,7 @@ Describe 'A command whose sign-in was refused sends nothing through either trans
                 param($C)
                 $script:_OERAuthState = @{
                     TenantId = '44444444-4444-4444-4444-444444444444'; AuthMethod = 'Interactive'
-                    ClientId = ''; Environment = 'Global'
+                    ClientId = ''; Environment = 'Global'; Access = 'Read'
                     GraphTokenExpiry = [DateTime]::UtcNow.AddHours(1)
                     GraphSessionFingerprint = Get-OERGraphSessionFingerprint -Context $C
                     ArmToken = ConvertTo-SecureString 'NOT-A-REAL-TOKEN-tenant-A' -AsPlainText -Force
@@ -5219,7 +5219,7 @@ Describe 'A command whose sign-in was refused sends nothing through either trans
                 param($C)
                 $script:_OERAuthState = @{
                     TenantId = '44444444-4444-4444-4444-444444444444'; AuthMethod = 'ClientCertificate'
-                    ClientId = '33333333-3333-3333-3333-333333333333'; Environment = 'Global'
+                    ClientId = '33333333-3333-3333-3333-333333333333'; Environment = 'Global'; Access = 'Read'
                     GraphTokenExpiry = [DateTime]::UtcNow.AddHours(1)
                     TokenTenantId = '44444444-4444-4444-4444-444444444444'
                     GraphSessionFingerprint = Get-OERGraphSessionFingerprint -Context $C
@@ -5408,7 +5408,7 @@ Describe 'A command whose sign-in was refused sends nothing through either trans
                 param($C)
                 $script:_OERAuthState = @{
                     TenantId = '44444444-4444-4444-4444-444444444444'; AuthMethod = 'ClientCertificate'
-                    ClientId = '33333333-3333-3333-3333-333333333333'; Environment = 'Global'
+                    ClientId = '33333333-3333-3333-3333-333333333333'; Environment = 'Global'; Access = 'Read'
                     GraphTokenExpiry = [DateTime]::UtcNow.AddHours(1)
                     TokenTenantId = '44444444-4444-4444-4444-444444444444'
                     GraphSessionFingerprint = Get-OERGraphSessionFingerprint -Context $C
