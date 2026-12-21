@@ -205,6 +205,20 @@ function Connect-OER {
     'USGovDoD' (DoD) or 'China' (21Vianet). A GCC tenant needs no cloud selection -- leave this
     unset. The chosen cloud becomes part of the session and every later cmdlet calls it.
 
+    .PARAMETER ReadWrite
+    Sign in with write permissions. Without it the session is read-only: an interactive or device code
+    sign-in requests only the read permission set (with the built-in Microsoft Graph Command Line Tools
+    application and with your own -ClientId alike), and the module sends no write request on the
+    session; such a request is refused with ReadOnlySession before it is sent. With -ReadWrite
+    the sign-in requests the read and write permission set and the session may write. A cmdlet that
+    signs in by itself, with no Connect-OER, signs in read-only too, and a cmdlet run on a session connected
+    with -ReadWrite keeps writing. Connect-OER again with another mode signs in again. The alias is
+    -Write. A first consent asks only for read permissions without it; the token can still carry write
+    permissions consented earlier or granted to an application, so the module's refusal, not the
+    token, is what keeps a read-only session from writing. An app-only sign-in (client secret,
+    certificate, managed identity) and Azure Resource Manager request the resource default either
+    way.
+
     .PARAMETER Force
     Signs in again even when a cached session exists, and makes AzAuth discard the credential it
     keeps for the whole PowerShell process and build a new one. Use it to move a client secret
@@ -218,6 +232,11 @@ function Connect-OER {
     .EXAMPLE
     Connect-OER -TenantId 'contoso.onmicrosoft.com'
     Authenticates interactively to the Contoso tenant.
+
+    .EXAMPLE
+    Connect-OER -TenantId 'contoso.onmicrosoft.com' -ReadWrite
+    Signs in interactively and asks for the read and write permissions. Without -ReadWrite the session
+    is read-only and a cmdlet that writes is refused with ReadOnlySession.
 
     .EXAMPLE
     Connect-OER -TenantId $TenantId -ClientId $AppId -CertificatePath $Pfx -IncludeARM
@@ -324,7 +343,18 @@ function Connect-OER {
         [ValidateSet('Global', 'USGov', 'USGovDoD', 'China')]
         [string]$Environment,
 
-        [switch]$Force
+        [switch]$Force,
+
+        # A switch is never bound positionally, so declaring it after -Force disturbs no positional
+        # argument. A member of every parameter set, so it combines with every credential selector.
+        [Parameter(ParameterSetName = 'Interactive')]
+        [Parameter(ParameterSetName = 'DeviceCode')]
+        [Parameter(ParameterSetName = 'ClientSecret')]
+        [Parameter(ParameterSetName = 'ClientCertificate')]
+        [Parameter(ParameterSetName = 'ClientCertificatePath')]
+        [Parameter(ParameterSetName = 'ManagedIdentity')]
+        [Alias('Write')]
+        [switch]$ReadWrite
     )
     process {
         # SEC (A10, BL-89): mark the session uncertain first thing. Connect-OER's own refusals before the
@@ -442,6 +472,9 @@ function Connect-OER {
         # cache miss here and is replaced -- the one place the module takes the session back. Every
         # other cmdlet refuses that session with GraphSessionChanged instead; see Initialize-OERAuth.
         $AuthParams.ReclaimGraphSession = $true
+        # The access mode is passed explicitly, never left to inheritance: a Connect-OER without
+        # -ReadWrite signs in read-only, also over a session an earlier Connect-OER -ReadWrite made.
+        $AuthParams.Access = if ($ReadWrite) { 'ReadWrite' } else { 'Read' }
 
         Initialize-OERAuth @AuthParams
     }

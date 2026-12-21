@@ -282,6 +282,20 @@ function Initialize-OERAuth {
     is inherited; when there is no such session, 'Global' is used. The value joins the tenant and the
     auth identity in the token cache key, so naming a different cloud always re-acquires.
 
+    .PARAMETER Access
+    The access mode of the session: 'Read' or 'ReadWrite'. A delegated sign-in (Interactive or
+    DeviceCode), with the built-in Microsoft Graph Command Line Tools application or the caller's own
+    -ClientId, requests the read permission set for 'Read' and the read and write set for 'ReadWrite'
+    (Get-OERGraphScopeSet owns both lists). App-only sign-ins (ClientSecret, ClientCertificate,
+    ManagedIdentity) and Azure Resource Manager request the resource default whatever the mode, since
+    their token carries the application's granted permissions and cannot be narrowed per request: for
+    them, and for a delegated token that carries write permissions consented earlier, the mode is
+    enforced by the module's transports, which send no write request on a session that is not
+    'ReadWrite'. The mode is recorded in the session state (Access). When omitted, the mode of the
+    current session is inherited when that session is usable for the request (the same rule as the
+    method, client and cloud), otherwise 'Read'. A request for another mode than the cached session's
+    is a cache miss and signs in again. The mode is not part of the sign-in identity.
+
     .PARAMETER ReclaimGraphSession
     Treat a Microsoft Graph PowerShell SDK session that another Connect-MgGraph started after this
     module connected as a cache miss, and connect again, instead of refusing with GraphSessionChanged.
@@ -320,6 +334,11 @@ function Initialize-OERAuth {
         # 'inherit'; the three-way derivation below turns that into a value.
         [ValidateSet('Global', 'USGov', 'USGovDoD', 'China')]
         [string]$Environment,
+
+        # SEC: deliberately NO default, for the reason spelled out on -Environment above: empty means
+        # 'inherit', and the derivation below turns that into a value ('Read' when nothing is inherited).
+        [ValidateSet('Read', 'ReadWrite')]
+        [string]$Access,
 
         # Connect-OER only; see .PARAMETER ReclaimGraphSession.
         [switch]$ReclaimGraphSession
@@ -436,18 +455,8 @@ function Initialize-OERAuth {
     # NOT preauthorized for these Graph scopes and fails with AADSTS65002. App-registration flows
     # (ClientSecret/ClientCertificate) use the caller's own ClientId instead.
     [string]$DefaultGraphClientId = '14d82eec-204b-4c2f-b7e8-296a70dab67e'
-    [string[]]$GraphScopes = @(
-        'Group.ReadWrite.All'
-        'RoleManagement.ReadWrite.Directory'
-        'PrivilegedEligibilitySchedule.ReadWrite.AzureADGroup'
-        'PrivilegedAssignmentSchedule.ReadWrite.AzureADGroup'
-        'RoleManagementPolicy.ReadWrite.AzureADGroup'
-        'AdministrativeUnit.ReadWrite.All'
-        'EntitlementManagement.ReadWrite.All'
-        'AccessReview.ReadWrite.All'
-        'Directory.Read.All'
-        'User.Read'
-    )
+    # The delegated scope lists are owned by Get-OERGraphScopeSet (read below, once $EffectiveAccess is
+    # known); never spell a scope list here.
 
     # Derive the effective request target ONCE, before any predicate reads it. Comparing a cached
     # session against a PARAMETER DEFAULT rather than against what the caller actually asked for is
@@ -538,6 +547,23 @@ function Initialize-OERAuth {
         'Global'
     }
 
+    # SEC (read-only sessions): the access mode follows the cloud's rule -- it is a property of the
+    # session the request continues, so it inherits on $SessionUsable (the tenant term), and a sign-in
+    # to ANOTHER tenant inherits nothing and starts read-only. A usable state that carries no Access
+    # (a state this build did not make) reads as 'Read' and, differing from nothing it could match,
+    # is simply a cache miss below. Only Connect-OER passes -Access, so every cmdlet's automatic first
+    # sign-in is read-only, and a cmdlet on a session connected with -ReadWrite keeps that mode.
+    [string]$EffectiveAccess = if ($Access) {
+        $Access
+    }
+    elseif ($SessionUsable -and $script:_OERAuthState.Access) {
+        [string]$script:_OERAuthState.Access
+    }
+    else {
+        'Read'
+    }
+    [string[]]$GraphScopes = Get-OERGraphScopeSet -Access $EffectiveAccess
+
     # Get-OERCloudEndpoint is the single owner of the cloud-to-endpoint table. Never write a cloud
     # URL literal here: the two resource strings below are the ones this file used to hardcode, and
     # the 'Global' row reproduces them byte for byte.
@@ -595,6 +621,7 @@ function Initialize-OERAuth {
         $script:_OERAuthState.ClientId   -eq $EffectiveClientId -and
         $script:_OERAuthState.TenantId   -eq $EffectiveTenant -and
         $script:_OERAuthState.Environment -eq $EffectiveEnvironment -and
+        $script:_OERAuthState.Access     -eq $EffectiveAccess -and
         $GraphSession -ne 'Absent' -and
         $GraphSession -ne 'Changed' -and
         -not $ClaimsChallenge -and -not $ForceRefresh -and
@@ -1640,6 +1667,9 @@ function Initialize-OERAuth {
                 AuthMethod       = $EffectiveMethod
                 ClientId         = $EffectiveClientId
                 Environment      = $EffectiveEnvironment
+                # The access mode (D1): 'Read' or 'ReadWrite', read by the transports' access gate and
+                # by the cache predicate above. Not part of the sign-in identity.
+                Access           = $EffectiveAccess
                 Account          = $GraphToken.Identity
                 GraphTokenExpiry = $GraphToken.ExpiresOn.UtcDateTime
                 # SEC: what the token itself says it was issued for, recorded ALONGSIDE TenantId and

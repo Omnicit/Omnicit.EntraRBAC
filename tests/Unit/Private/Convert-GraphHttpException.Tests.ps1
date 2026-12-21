@@ -95,7 +95,7 @@ Describe 'Convert-GraphHttpException' {
     It 'decodes a URL-encoded PIM claims body via the request retry path' {
         # Exercises Get-ClaimsFromException URL-decode branch through Invoke-OERGraphRequest.
         InModuleScope 'Omnicit.EntraRBAC' {
-            $script:_OERAuthState = @{ TenantId = 'contoso'; AuthMethod = 'Interactive'; ClientId = $null }
+            $script:_OERAuthState = @{ TenantId = 'contoso'; AuthMethod = 'Interactive'; ClientId = $null; Access = 'ReadWrite' }
         }
         $script:Attempt = 0
         Mock -ModuleName 'Omnicit.EntraRBAC' Initialize-OERAuth {}

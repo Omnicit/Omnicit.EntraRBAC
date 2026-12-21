@@ -579,14 +579,30 @@ refused by it. A token without oid never refuses anything, and on either never r
 on a name or the UPN.
 `Why: docs/development/rationale.md#a-renewal-never-continues-as-another-account`
 
-The order is fixed: Graph wrapper session gate, latch gate, supersession gate; ARM wrapper latch
-gate, supersession gate. A pipeline must not span tenants or identities: run the commands as
+The order is fixed: Graph wrapper session gate, latch gate, supersession gate, access gate; ARM wrapper
+latch gate, supersession gate, access gate. A pipeline must not span tenants or identities: run the commands as
 separate statements, for example collecting into a variable first. Never call
 `Register-OERSignInIdentity` outside `Initialize-OERAuth` or anywhere but directly after an
 `Unlock-OERSignIn` with the same invocation; never read the supersession outside the two transports
 and `Initialize-OERAuth`, which asks it with `-OutsideCaller` directly after its BL-74 check, so a
 sign-in nested under a superseded command is refused before any token request.
 `Why: docs/development/rationale.md#auth-state`
+
+**A session carries an access mode, and a read-only one sends no write request.**
+`$script:_OERAuthState.Access` is `'Read'` or `'ReadWrite'`. `Connect-OER` passes `-Access Read` unless
+`-ReadWrite` (alias `-Write`) is bound; `Initialize-OERAuth -Access` unbound inherits the session's
+mode when the session is usable for the request, else `Read`, so a cmdlet's own first sign-in is
+read-only. Delegated flows (built-in client and `-ClientId` alike) request the scope list of
+`Get-OERGraphScopeSet`, the single owner of both lists, no list stays inline; app-only and ARM tokens
+cannot be narrowed, so the mode is enforced by the module only. A mode that differs from the cached
+session's is a cache miss and signs in again; the mode is NOT part of the sign-in identity or the
+account checks. Both transports refuse a write, after the supersession gate and before the token is
+read, with the terminating `ReadOnlySession` (`New-OERReadOnlySessionError` owns id and message),
+unless `Access` is exactly `'ReadWrite'`: fail closed, a missing state or mode is read-only.
+`Test-OERWriteRequest` is the single owner of what a write is: GET never, the read POSTs
+(`getByIds`, `getMemberGroups`, ARM `getEntities`) never, everything else always. Never claim the
+token is read-only: a delegated token can carry write scopes consented earlier.
+`Why: docs/development/rationale.md#read-only-session`
 
 **A tenant named by domain is looked up before any token request, and checked like a GUID.**
 `Initialize-OERAuth` resolves every requested tenant that is neither a GUID nor `organizations`

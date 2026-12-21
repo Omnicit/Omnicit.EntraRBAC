@@ -93,9 +93,11 @@ Describe 'Initialize-OERAuth' {
         $script:CapturedClientId | Should -Be '14d82eec-204b-4c2f-b7e8-296a70dab67e'
     }
 
-    # The delegated scope set must include AccessReview.ReadWrite.All so the Phase 3b access-review
-    # cmdlets work; without it a token would be issued lacking the scope and Graph returns 403.
-    It 'requests the AccessReview.ReadWrite.All delegated scope' {
+    # The delegated ReadWrite scope set must include AccessReview.ReadWrite.All so the Phase 3b
+    # access-review cmdlets work on a session connected with write access; without it a token would be
+    # issued lacking the scope and Graph returns 403. A sign-in with no -Access is read-only (see the
+    # Describe on the access mode below).
+    It 'requests the AccessReview.ReadWrite.All delegated scope with -Access ReadWrite' {
         Mock -ModuleName $script:moduleName Get-AzToken {
             param($ClientId, $ClientSecret, $Resource, $Tenant, $ErrorAction, $Interactive,
                   $DeviceCode, $ManagedIdentity, $ClientCertificate, $ClientCertificatePath,
@@ -105,7 +107,7 @@ Describe 'Initialize-OERAuth' {
         }
         Mock -ModuleName $script:moduleName Connect-MgGraph { }
         InModuleScope $script:moduleName {
-            Initialize-OERAuth -TenantId 'contoso' -AuthMethod 'Interactive'
+            Initialize-OERAuth -TenantId 'contoso' -AuthMethod 'Interactive' -Access 'ReadWrite'
         }
         $script:CapturedScope | Should -Contain 'AccessReview.ReadWrite.All'
     }
@@ -434,7 +436,7 @@ Describe 'Initialize-OERAuth' {
         InModuleScope $script:moduleName {
             # Simulate a prior Connect-OER -ClientSecret session.
             $script:_OERAuthState = @{
-                TenantId = 'contoso'; AuthMethod = 'ClientSecret'; ClientId = 'cid'; Environment = 'Global'
+                TenantId = 'contoso'; AuthMethod = 'ClientSecret'; ClientId = 'cid'; Environment = 'Global'; Access = 'Read'
                 Account = 'sp'; GraphTokenExpiry = [DateTime]::UtcNow.AddHours(1); ArmTokenExpiry = $null; ClaimsSatisfied = $false
             }
             # A group cmdlet ensures connectivity without specifying a method.
@@ -452,12 +454,13 @@ Describe 'Initialize-OERAuth' {
         Should -Invoke -ModuleName $script:moduleName Get-AzToken -Times 1
     }
 
-    It 'requests the EntitlementManagement.ReadWrite.All scope by default' {
+    It 'keeps no Graph permission scope literal of its own: Get-OERGraphScopeSet is the single owner' {
         InModuleScope $script:moduleName {
-            $Scopes = (Get-Command Initialize-OERAuth).ScriptBlock.Ast.FindAll(
+            $Literals = (Get-Command Initialize-OERAuth).ScriptBlock.Ast.FindAll(
                 { $args[0] -is [System.Management.Automation.Language.StringConstantExpressionAst] }, $true
             ).Value
-            $Scopes | Should -Contain 'EntitlementManagement.ReadWrite.All'
+            @($Literals | Where-Object { $_ -match '^[A-Za-z]+\.(Read|ReadWrite)(\.[A-Za-z]+)?$' }) | Should -BeNullOrEmpty
+            (Get-OERGraphScopeSet -Access ReadWrite) | Should -Contain 'EntitlementManagement.ReadWrite.All'
         }
     }
 
@@ -521,6 +524,7 @@ Describe 'Initialize-OERAuth ARM cache isolation' {
                 AuthMethod       = 'Interactive'
                 ClientId         = ''
                 Environment      = 'Global'
+                Access           = 'Read'
                 Account          = 'user@contoso'
                 GraphTokenExpiry = [DateTime]::UtcNow.AddHours(1)
                 ArmToken         = [System.Net.NetworkCredential]::new('', 'ARM-TOKEN-FOR-A').SecurePassword
@@ -561,6 +565,7 @@ Describe 'Initialize-OERAuth ARM cache isolation' {
                 AuthMethod       = 'Interactive'
                 ClientId         = ''
                 Environment      = 'Global'
+                Access           = 'Read'
                 Account          = 'user@contoso'
                 GraphTokenExpiry = [DateTime]::UtcNow.AddHours(1)
                 ArmToken         = [System.Net.NetworkCredential]::new('', 'ARM-TOKEN-FOR-A').SecurePassword
@@ -599,6 +604,7 @@ Describe 'Initialize-OERAuth ARM cache isolation' {
                 AuthMethod       = 'Interactive'
                 ClientId         = ''
                 Environment      = 'Global'
+                Access           = 'Read'
                 Account          = 'user@contoso'
                 GraphTokenExpiry = [DateTime]::UtcNow.AddHours(1)
                 ArmToken         = [System.Net.NetworkCredential]::new('', 'REVOKED-ARM-TOKEN').SecurePassword
@@ -960,6 +966,7 @@ Describe 'Initialize-OERAuth session inheritance' {
                 AuthMethod       = 'Interactive'
                 ClientId         = ''
                 Environment      = 'Global'
+                Access           = 'Read'
                 Account          = 'user@contoso'
                 GraphTokenExpiry = [DateTime]::UtcNow.AddMinutes(-1)
                 ArmToken         = $null
@@ -1001,6 +1008,7 @@ Describe 'Initialize-OERAuth session inheritance' {
                 AuthMethod       = 'ManagedIdentity'
                 ClientId         = 'umi-client-id'
                 Environment      = 'Global'
+                Access           = 'Read'
                 Account          = 'umi'
                 GraphTokenExpiry = [DateTime]::UtcNow.AddHours(1)
                 ArmToken         = $null
@@ -1045,6 +1053,7 @@ Describe 'Initialize-OERAuth session inheritance' {
                 AuthMethod       = 'ClientSecret'
                 ClientId         = 'app-c'
                 Environment      = 'Global'
+                Access           = 'Read'
                 Account          = 'sp'
                 GraphTokenExpiry = [DateTime]::UtcNow.AddHours(1)
                 ArmToken         = $null
@@ -1081,6 +1090,7 @@ Describe 'Initialize-OERAuth session inheritance' {
                 AuthMethod       = 'ClientSecret'
                 ClientId         = 'app-c'
                 Environment      = 'Global'
+                Access           = 'Read'
                 Account          = 'sp'
                 GraphTokenExpiry = [DateTime]::UtcNow.AddHours(1)
                 ArmToken         = $null
@@ -1117,6 +1127,7 @@ Describe 'Initialize-OERAuth session inheritance' {
                 AuthMethod       = 'ClientSecret'
                 ClientId         = 'app-c'
                 Environment      = 'Global'
+                Access           = 'Read'
                 Account          = 'sp'
                 GraphTokenExpiry = [DateTime]::UtcNow.AddHours(1)
                 ArmToken         = $null
@@ -1149,6 +1160,7 @@ Describe 'Initialize-OERAuth session inheritance' {
                 AuthMethod       = 'ClientSecret'
                 ClientId         = 'app-c'
                 Environment      = 'Global'
+                Access           = 'Read'
                 Account          = 'sp'
                 GraphTokenExpiry = [DateTime]::UtcNow.AddHours(1)
                 ArmToken         = $null
@@ -1182,6 +1194,7 @@ Describe 'Initialize-OERAuth session inheritance' {
                 AuthMethod       = 'ClientSecret'
                 ClientId         = 'app-c'
                 Environment      = 'Global'
+                Access           = 'Read'
                 Account          = 'sp'
                 GraphTokenExpiry = [DateTime]::UtcNow.AddHours(1)
                 ArmToken         = $null
@@ -1215,6 +1228,7 @@ Describe 'Initialize-OERAuth session inheritance' {
                 AuthMethod       = 'ClientSecret'
                 ClientId         = 'app-c'
                 Environment      = 'Global'
+                Access           = 'Read'
                 Account          = 'sp'
                 GraphTokenExpiry = [DateTime]::UtcNow.AddHours(1)
                 ArmToken         = $null
@@ -1248,6 +1262,7 @@ Describe 'Initialize-OERAuth session inheritance' {
                 AuthMethod       = 'ClientSecret'
                 ClientId         = 'app-c'
                 Environment      = 'Global'
+                Access           = 'Read'
                 Account          = 'sp'
                 GraphTokenExpiry = [DateTime]::UtcNow.AddHours(1)
                 ArmToken         = $null
@@ -3164,6 +3179,7 @@ Describe 'Initialize-OERAuth granted-tenant guard' {
                 AuthMethod       = 'Interactive'
                 ClientId         = ''
                 Environment      = 'Global'
+                Access           = 'Read'
                 GraphTokenExpiry = [DateTime]::UtcNow.AddHours(1)
                 TokenTenantId    = '33333333-3333-3333-3333-333333333333'
             }
@@ -4123,6 +4139,7 @@ Describe 'Initialize-OERAuth Graph SDK session check (A18)' {
                 AuthMethod       = 'Interactive'
                 ClientId         = ''
                 Environment      = 'Global'
+                Access           = 'Read'
                 Account          = 'user@contoso'
                 GraphTokenExpiry = [DateTime]::UtcNow.AddHours(1)
                 ArmToken         = $null
@@ -4382,6 +4399,7 @@ Describe 'Initialize-OERAuth sign-in latch (A19)' {
                     AuthMethod       = 'ClientSecret'
                     ClientId         = '33333333-3333-3333-3333-333333333333'
                     Environment      = 'Global'
+                    Access           = 'Read'
                     Account          = 'sp'
                     GraphTokenExpiry = [DateTime]::UtcNow.AddHours(1)
                     ArmToken         = $null
@@ -4696,6 +4714,7 @@ Describe 'Initialize-OERAuth sign-in latch (A19)' {
                     AuthMethod       = 'Interactive'
                     ClientId         = ''
                     Environment      = 'Global'
+                    Access           = 'Read'
                     Account          = 'admin@contoso.com'
                     GraphTokenExpiry = [DateTime]::UtcNow.AddMinutes(2)
                     ArmToken         = $null
@@ -4767,6 +4786,7 @@ Describe 'Initialize-OERAuth sign-in latch (A19)' {
                         AuthMethod       = 'Interactive'
                         ClientId         = ''
                         Environment      = 'Global'
+                        Access           = 'Read'
                         Account          = 'admin@contoso.com'
                         GraphTokenExpiry = [DateTime]::UtcNow.AddMinutes($ExpiryMinutes)
                         ArmToken         = $null
@@ -4915,6 +4935,7 @@ Describe 'Initialize-OERAuth sign-in latch (A19)' {
                     AuthMethod       = 'Interactive'
                     ClientId         = ''
                     Environment      = 'Global'
+                    Access           = 'Read'
                     Account          = 'admin@contoso.com'
                     GraphTokenExpiry = [DateTime]::UtcNow.AddMinutes(2)
                     ArmToken         = $null
@@ -5769,6 +5790,7 @@ Describe 'Initialize-OERAuth tenant named by domain (BL-12)' {
                     AuthMethod       = 'ClientSecret'
                     ClientId         = '33333333-3333-3333-3333-333333333333'
                     Environment      = 'Global'
+                    Access           = 'Read'
                     Account          = 'sp'
                     GraphTokenExpiry = [DateTime]::UtcNow.AddHours(1)
                     ArmToken         = $null
@@ -6014,6 +6036,7 @@ Describe 'Initialize-OERAuth session uncertain after a refused sign-in (A10)' {
                     AuthMethod       = 'ClientSecret'
                     ClientId         = '33333333-3333-3333-3333-333333333333'
                     Environment      = 'Global'
+                    Access           = 'Read'
                     Account          = 'sp'
                     GraphTokenExpiry = [DateTime]::UtcNow.AddHours(1)
                     ArmToken         = $null
@@ -6284,6 +6307,7 @@ Describe 'Initialize-OERAuth renews an interactive session silently (A22, BL-115
                 Tenant     = $Tenant
                 ClientId   = $ClientId
                 Precedence = @($CredentialPrecedence)
+                Scope      = @($Scope)
             })
             # A tenant named by GUID is the tenant of the token; a domain or none is the tenant above.
             [string]$TokenTenant = if ($Tenant -and $Tenant -match '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$') { $Tenant } else { $script:A22Tenant }
@@ -6454,6 +6478,21 @@ Describe 'Initialize-OERAuth renews an interactive session silently (A22, BL-115
             @($Call.Precedence).Count | Should -Be 1
             $Call.Precedence[0] | Should -BeExactly 'Environment'
             $Call.Tenant | Should -BeExactly $script:A22Tenant
+        }
+
+        It 'sends the scope set of the session''s access mode: <Access> (read-only sessions)' -ForEach @(
+            @{ Access = 'Read' }
+            @{ Access = 'ReadWrite' }
+        ) {
+            Start-A22Session @{ TenantId = $script:A22Tenant; AuthMethod = 'Interactive'; Access = $Access }
+            Set-A22Expiry -GraphMinutes 2 -ArmMinutes 2
+
+            Invoke-A22SignIn
+
+            Assert-A22Calls -GraphSilent 1 -GraphOther 0
+            $Expected = InModuleScope $script:moduleName -Parameters @{ A = $Access } { param($A) Get-OERGraphScopeSet -Access $A }
+            (@(Get-A22Call -Kind Graph -Silent $true)[0].Scope -join '|') | Should -BeExactly ($Expected -join '|')
+            (Get-A22State).Access | Should -BeExactly $Access
         }
 
         It 'renews a session that names no tenant without a Tenant key, since the interactive request named none' {
@@ -9288,6 +9327,161 @@ else {
             $Run.Output[-1] | Should -BeExactly 'END' -Because $Out
             @($Run.Output | Where-Object { $_ -like 'ERR2:SignIn*' }) | Should -BeNullOrEmpty -Because $Out
             @($Run.Output | Where-Object { $_ -like 'LOG2:CONNECT*' }).Count | Should -Be 1 -Because $Out
+        }
+    }
+}
+
+Describe 'Initialize-OERAuth access mode (read-only sessions)' {
+    # D1-D6 of the read-only session decision: a delegated sign-in requests the read scope set unless
+    # the caller asks for -Access ReadWrite, with the built-in Microsoft Graph Command Line Tools client
+    # and with a caller's own -ClientId alike; the mode is recorded in the state, inherited from a usable
+    # session, and part of the cache decision. Nothing here reaches AzAuth: Get-AzToken and
+    # Connect-MgGraph are mocked, and every token request is recorded with the scope it carried.
+    BeforeAll {
+        $script:ReadSet = @(
+            'Group.Read.All', 'RoleManagement.Read.Directory', 'PrivilegedEligibilitySchedule.Read.AzureADGroup',
+            'PrivilegedAssignmentSchedule.Read.AzureADGroup', 'RoleManagementPolicy.Read.AzureADGroup',
+            'AdministrativeUnit.Read.All', 'EntitlementManagement.Read.All', 'AccessReview.Read.All',
+            'Directory.Read.All', 'User.Read')
+        $script:WriteSet = @(
+            'Group.ReadWrite.All', 'RoleManagement.ReadWrite.Directory', 'PrivilegedEligibilitySchedule.ReadWrite.AzureADGroup',
+            'PrivilegedAssignmentSchedule.ReadWrite.AzureADGroup', 'RoleManagementPolicy.ReadWrite.AzureADGroup',
+            'AdministrativeUnit.ReadWrite.All', 'EntitlementManagement.ReadWrite.All', 'AccessReview.ReadWrite.All',
+            'Directory.Read.All', 'User.Read')
+        function script:Get-AccessState {
+            InModuleScope $script:moduleName { $script:_OERAuthState }
+        }
+        function script:Invoke-AccessSignIn {
+            param([hashtable]$Parameters)
+            InModuleScope $script:moduleName -Parameters @{ P = $Parameters } { param($P) Initialize-OERAuth @P }
+        }
+    }
+
+    BeforeEach {
+        InModuleScope $script:moduleName {
+            $script:_OERAuthState = $null
+            $script:_OERSessionUncertain = $null
+            $script:_OERLastAuthorityHost = $null
+            $script:_OERLastTokenRequest = $null
+            $script:_OERInteractiveCredential = $null
+        }
+        $script:AccessCalls = [System.Collections.Generic.List[object]]::new()
+        Mock -ModuleName $script:moduleName Get-AzToken {
+            param($ClientId, $ClientSecret, $Resource, $Tenant, $ErrorAction, $Interactive,
+                  $DeviceCode, $ManagedIdentity, $ClientCertificate, $ClientCertificatePath,
+                  $Scope, $Force, $Claim)
+            $script:AccessCalls.Add([pscustomobject]@{
+                Resource = $Resource; ClientId = $ClientId; Scope = $Scope; Keys = @($PSBoundParameters.Keys); Tenant = $Tenant })
+            [pscustomobject]@{ Token = 'NOT-A-REAL-TOKEN'; ExpiresOn = [DateTimeOffset]::UtcNow.AddHours(1); Identity = 'u@contoso.com'; TenantId = 'contoso' }
+        }
+        Mock -ModuleName $script:moduleName Connect-MgGraph { }
+        Mock -ModuleName $script:moduleName Resolve-OERTenantDomain { '11111111-1111-1111-1111-111111111111' }
+        Mock -ModuleName $script:moduleName Test-OERHostNonInteractive { $false }
+    }
+
+    Context 'the delegated scope set a first sign-in requests' {
+        It 'a <Method> sign-in with <Client> and <Mode> requests the <Expect> set and records Access <Expect>' -ForEach @(
+            foreach ($Method in 'Interactive', 'DeviceCode') {
+                foreach ($Client in 'the built-in client', 'its own -ClientId') {
+                    @{ Method = $Method; Client = $Client; Mode = 'no -Access'; Access = $null; Expect = 'Read' }
+                    @{ Method = $Method; Client = $Client; Mode = '-Access Read'; Access = 'Read'; Expect = 'Read' }
+                    @{ Method = $Method; Client = $Client; Mode = '-Access ReadWrite'; Access = 'ReadWrite'; Expect = 'ReadWrite' }
+                }
+            }
+        ) {
+            $P = @{ TenantId = 'contoso'; AuthMethod = $Method }
+            if ($Access) { $P.Access = $Access }
+            if ($Client -ne 'the built-in client') { $P.ClientId = 'my-app-id' }
+
+            Invoke-AccessSignIn $P
+
+            $Call = @($script:AccessCalls | Where-Object { [string]$_.Resource -like '*graph*' })
+            $Call.Count | Should -Be 1
+            $Wanted = if ($Expect -eq 'Read') { $script:ReadSet } else { $script:WriteSet }
+            ($Call[0].Scope -join '|') | Should -BeExactly ($Wanted -join '|')
+            $Call[0].ClientId | Should -BeExactly $(if ($Client -eq 'the built-in client') { '14d82eec-204b-4c2f-b7e8-296a70dab67e' } else { 'my-app-id' })
+            if ($Expect -eq 'Read') {
+                @($Call[0].Scope | Where-Object { $_ -match 'ReadWrite' }) | Should -BeNullOrEmpty
+            }
+            (Get-AccessState).Access | Should -BeExactly $Expect
+        }
+
+        It 'a sign-in that names no method and no session is read-only' {
+            Invoke-AccessSignIn @{ TenantId = 'contoso' }
+
+            ($script:AccessCalls[0].Scope -join '|') | Should -BeExactly ($script:ReadSet -join '|')
+            (Get-AccessState).Access | Should -BeExactly 'Read'
+        }
+
+        It 'an app-only <Method> sign-in records Access <Access> and sends no Scope' -ForEach @(
+            @{ Method = 'ClientSecret'; Access = 'Read' }
+            @{ Method = 'ClientSecret'; Access = 'ReadWrite' }
+            @{ Method = 'ManagedIdentity'; Access = 'Read' }
+            @{ Method = 'ManagedIdentity'; Access = 'ReadWrite' }
+        ) {
+            $P = @{ TenantId = 'contoso'; AuthMethod = $Method; Access = $Access }
+            if ($Method -eq 'ClientSecret') {
+                $P.ClientId = 'app-id'
+                $P.ClientSecret = ConvertTo-SecureString 'NOT-A-REAL-SECRET' -AsPlainText -Force
+            }
+
+            Invoke-AccessSignIn $P
+
+            $script:AccessCalls[0].Keys | Should -Not -Contain 'Scope'
+            (Get-AccessState).Access | Should -BeExactly $Access
+        }
+    }
+
+    Context 'inheritance' {
+        It 'an unbound -Access inherits a ReadWrite session''s mode and answers from the cache' {
+            Invoke-AccessSignIn @{ TenantId = 'contoso'; AuthMethod = 'Interactive'; Access = 'ReadWrite' }
+            Invoke-AccessSignIn @{ TenantId = 'contoso' }
+            Invoke-AccessSignIn @{}
+
+            $script:AccessCalls.Count | Should -Be 1
+            (Get-AccessState).Access | Should -BeExactly 'ReadWrite'
+        }
+
+        It 'an unbound -Access does not inherit across another tenant: it signs in read-only' {
+            Invoke-AccessSignIn @{ TenantId = 'contoso'; AuthMethod = 'Interactive'; Access = 'ReadWrite' }
+
+            Invoke-AccessSignIn @{ TenantId = 'fabrikam' }
+
+            $script:AccessCalls.Count | Should -Be 2
+            ($script:AccessCalls[1].Scope -join '|') | Should -BeExactly ($script:ReadSet -join '|')
+            (Get-AccessState).Access | Should -BeExactly 'Read'
+        }
+    }
+
+    Context 'the cache decision' {
+        It 'a cached read-only session asked for ReadWrite signs in again with the write set, and the same mode afterwards is a cache hit' {
+            Invoke-AccessSignIn @{ TenantId = 'contoso'; AuthMethod = 'Interactive'; Access = 'Read' }
+            Invoke-AccessSignIn @{ TenantId = 'contoso'; AuthMethod = 'Interactive'; Access = 'ReadWrite' }
+
+            $script:AccessCalls.Count | Should -Be 2
+            ($script:AccessCalls[1].Scope -join '|') | Should -BeExactly ($script:WriteSet -join '|')
+            (Get-AccessState).Access | Should -BeExactly 'ReadWrite'
+
+            Invoke-AccessSignIn @{ TenantId = 'contoso'; AuthMethod = 'Interactive'; Access = 'ReadWrite' }
+            $script:AccessCalls.Count | Should -Be 2
+        }
+
+        It 'a cached ReadWrite session asked for Read signs in again with the read set' {
+            Invoke-AccessSignIn @{ TenantId = 'contoso'; AuthMethod = 'Interactive'; Access = 'ReadWrite' }
+            Invoke-AccessSignIn @{ TenantId = 'contoso'; AuthMethod = 'Interactive'; Access = 'Read' }
+
+            $script:AccessCalls.Count | Should -Be 2
+            ($script:AccessCalls[1].Scope -join '|') | Should -BeExactly ($script:ReadSet -join '|')
+            (Get-AccessState).Access | Should -BeExactly 'Read'
+        }
+
+        It 'a change of mode keeps the sign-in identity: it is not an identity change' {
+            Invoke-AccessSignIn @{ TenantId = 'contoso'; AuthMethod = 'Interactive'; Access = 'Read' }
+            $Before = InModuleScope $script:moduleName { Get-OERSignInIdentity }
+
+            Invoke-AccessSignIn @{ TenantId = 'contoso'; AuthMethod = 'Interactive'; Access = 'ReadWrite' }
+
+            (InModuleScope $script:moduleName { Get-OERSignInIdentity }) | Should -BeExactly $Before
         }
     }
 }

@@ -1519,7 +1519,7 @@ BeforeAll {
         may read or write in.
         Every row of $script:transportGateOwners is enforced by the It that reads the table as a whole
         (BL-101): for each row, no caller outside its owners and every owner really calling it, with
-        exactly the fourteen commands that It lists (a row added or removed edits that list in the
+        exactly the sixteen commands that It lists (a row added or removed edits that list in the
         same change), one row per command, and a call found for every row's command. So a
         row added without an It of its own is enforced all the same -- before BL-101 such a row was
         inert, since each row was asserted only by its own It. The per-row Its below still assert
@@ -1677,6 +1677,8 @@ BeforeAll {
         [PSCustomObject]@{ Command = 'Set-OERSessionUncertain'; Owners = @('source\Private\Initialize-OERAuth.ps1', 'source\Public\Connect-OER.ps1', 'source\Public\Disconnect-OER.ps1') }
         [PSCustomObject]@{ Command = 'Get-OERDocumentTenantMismatch'; Owners = @('source\Public\Invoke-OERStructure.ps1') }
         [PSCustomObject]@{ Command = 'Get-OERSubscriptionHomeTenant'; Owners = @('source\Private\Resolve-OERInventoryScopeTree.ps1', 'source\Public\Invoke-OERStructure.ps1', 'source\Public\Get-OERInventory.ps1') }
+        [PSCustomObject]@{ Command = 'Test-OERWriteRequest'; Owners = @($script:transportGateGraphPath, $script:transportGateArmPath) }
+        [PSCustomObject]@{ Command = 'New-OERReadOnlySessionError'; Owners = @($script:transportGateGraphPath, $script:transportGateArmPath) }
     )
     # The command a call really names, through Resolve-OERTransportCommandName -- defined once, ahead of
     # Pass 1, and shared with the bearer-scrub gate's transport detection.
@@ -1752,13 +1754,16 @@ BeforeAll {
         return $false
     }
 
-    # The three gates, in the order they must stand before a transport statement: the reader each
+    # The four gates, in the order they must stand before a transport statement: the reader each
     # one's condition consults and the error factory its if throws. Session is a bare if on its
-    # reader; Latch and Supersession are assign-then-if gates (Get-OERAssignedGateStart).
+    # reader; Latch and Supersession are assign-then-if gates (Get-OERAssignedGateStart); Access is an
+    # if whose condition calls its reader (Test-OERWriteRequest) itself, which the same recogniser
+    # reads (the gate then starts at the if).
     $script:transportGateKinds = [ordered]@{
         Session      = [PSCustomObject]@{ Label = 'the session gate'; Reader = 'Get-OERGraphSessionState'; ErrorFactory = 'New-OERGraphSessionChangedError' }
         Latch        = [PSCustomObject]@{ Label = 'the latch gate'; Reader = 'Get-OERSignInRefusal'; ErrorFactory = 'New-OERSignInRefusedError' }
         Supersession = [PSCustomObject]@{ Label = 'the supersession gate'; Reader = 'Get-OERSignInSupersession'; ErrorFactory = 'New-OERSignInSupersededError' }
+        Access       = [PSCustomObject]@{ Label = 'the access gate'; Reader = 'Test-OERWriteRequest'; ErrorFactory = 'New-OERReadOnlySessionError' }
     }
 
     # Where an assign-then-if gate STARTS when its if is Statements[Index], or -1 when that statement
@@ -1808,7 +1813,7 @@ BeforeAll {
                 $Found['Session'] = [PSCustomObject]@{ Start = $Index; End = $Index; If = $Statement }
             }
 
-            foreach ($Kind in 'Latch', 'Supersession') {
+            foreach ($Kind in 'Latch', 'Supersession', 'Access') {
                 $Start = Get-OERAssignedGateStart -Statements $Statements -Index $Index `
                     -Reader $script:transportGateKinds[$Kind].Reader -ErrorFactory $script:transportGateKinds[$Kind].ErrorFactory
                 if ($Start -ge 0) { $Found[$Kind] = [PSCustomObject]@{ Start = $Start; End = $Index; If = $Statement } }
@@ -1834,13 +1839,13 @@ BeforeAll {
     }
 
     # The verdict on one transport statement (a try): every required gate -- the latch and the
-    # supersession gate, with the session gate ahead of them when one is required -- must be among
+    # supersession gate and the access gate, with the session gate ahead of them when one is required -- must be among
     # the statements BEFORE it in the very block that holds it, each gate's if ending before the next
     # gate starts, with no statement from the earliest gate's start up to it calling Initialize-OERAuth
     # or Start-Sleep. There is deliberately NO climb into enclosing blocks: a gate in an outer block
     # does not cover a statement that runs after a sign-in or a sleep placed between the two, so a
     # gate hoisted above an enclosing if, or above a retry loop, is refused. Returns the Reason it is
-    # NOT gated ($null when it is) and the if of its last gate, the supersession gate.
+    # NOT gated ($null when it is) and the if of its last gate, the access gate.
     function Get-OERTransportGateFailure {
         param($Transport, [bool]$RequireSessionGate)
 
@@ -1854,7 +1859,7 @@ BeforeAll {
         $Gates = Find-OERTransportGates -Statements $Statements -Before $Index
 
         # The required gates, in the order they must stand.
-        $Required = @(if ($RequireSessionGate) { 'Session' }) + @('Latch', 'Supersession')
+        $Required = @(if ($RequireSessionGate) { 'Session' }) + @('Latch', 'Supersession', 'Access')
         $Labels = @($Required | ForEach-Object { $script:transportGateKinds[$_].Label })
 
         $Absent = @(for ($Kind = 0; $Kind -lt $Required.Count; $Kind++) {
@@ -2025,7 +2030,7 @@ BeforeAll {
     }
 
     # Every bearer marker of a gate report's owner function that starts before the end of the LAST
-    # gate -- the supersession gate's if -- of one of its statements: a gate placed after the
+    # gate -- the access gate's if -- of one of its statements: a gate placed after the
     # materialization comes too late, and so does one between the latch gate and the materialization.
     function Get-OERArmBearerViolation {
         param($Report, [string]$FileLabel)
@@ -2035,7 +2040,7 @@ BeforeAll {
             foreach ($ArmStatement in $Report.Statements) {
                 if ($null -eq $ArmStatement.LastGate) { continue }
                 if ($Marker.Extent.StartOffset -lt $ArmStatement.LastGate.Extent.EndOffset) {
-                    '{0}:{1} -- the bearer token is materialized before the last gate (the supersession gate) ends: {2}' -f
+                    '{0}:{1} -- the bearer token is materialized before the last gate (the access gate) ends: {2}' -f
                     $FileLabel, $Marker.Extent.StartLineNumber, $Marker.Extent.Text.Trim()
                 }
             }
@@ -3170,14 +3175,18 @@ BeforeAll {
     # ahead of all of them (EARLY); a case passes '' for a gate it leaves out. No placeholder is a part
     # of another, and no gate text holds one, so the replacements cannot reach into each other.
     function New-OERGateFixtureText {
-        param([string[]]$Lines, [string]$Session, [string]$Latch, [string]$Supersede, [string]$Gap = '', [string]$Between = '', [string]$Early = '')
+        param([string[]]$Lines, [string]$Session, [string]$Latch, [string]$Supersede, [string]$Gap = '', [string]$Between = '', [string]$Early = '', [string]$Access = $FixtureAccess)
 
-        return (($Lines -join "`n").Replace('SESSION', $Session).Replace('LATCH', $Latch).Replace('GAP', $Gap).Replace('SUPERSEDE', $Supersede).Replace('BETWEEN', $Between).Replace('EARLY', $Early))
+        return (($Lines -join "`n").Replace('SESSION', $Session).Replace('LATCH', $Latch).Replace('GAP', $Gap).Replace('SUPERSEDE', $Supersede).Replace('ACCESS', $Access).Replace('BETWEEN', $Between).Replace('EARLY', $Early))
     }
 
     $FixtureSession = 'if ((Get-OERGraphSessionState) -eq ''Changed'') { throw (New-OERGraphSessionChangedError); return }'
     $FixtureLatch = '$R = Get-OERSignInRefusal; if ($null -ne $R) { throw (New-OERSignInRefusedError -Command $R); return }'
     $FixtureSupersede = '$S = Get-OERSignInSupersession; if ($null -ne $S) { throw (New-OERSignInSupersededError -Command $S); return }'
+    $FixtureAccess = 'if ((Test-OERWriteRequest -Method $M -Uri $U -Transport ''Graph'') -and $script:_OERAuthState.Access -cne ''ReadWrite'') { throw (New-OERReadOnlySessionError -Method $M); return }'
+    $FixtureAccessNoReturn = 'if ((Test-OERWriteRequest -Method $M -Uri $U -Transport ''Graph'') -and $script:_OERAuthState.Access -cne ''ReadWrite'') { throw (New-OERReadOnlySessionError -Method $M) }'
+    $FixtureAccessOtherThrow = 'if ((Test-OERWriteRequest -Method $M -Uri $U -Transport ''Graph'') -and $script:_OERAuthState.Access -cne ''ReadWrite'') { throw (New-OERSignInRefusedError -Command $M); return }'
+    $FixtureAccessNoRead = 'if ($script:_OERAuthState.Access -cne ''ReadWrite'') { throw (New-OERReadOnlySessionError -Method $M); return }'
     $FixtureLoop = @(
         'function Invoke-Fixture {'
         '    while ($true) {'
@@ -3185,6 +3194,7 @@ BeforeAll {
         '        LATCH'
         '        GAP'
         '        SUPERSEDE'
+        '        ACCESS'
         '        BETWEEN'
         '        try { Invoke-MgGraphRequest @InvokeParams } catch { throw }'
         '    }'
@@ -3195,6 +3205,7 @@ BeforeAll {
         '    SESSION'
         '    LATCH'
         '    SUPERSEDE'
+        '    ACCESS'
         '    while ($true) {'
         '        try { Invoke-MgGraphRequest @InvokeParams } catch { throw }'
         '    }'
@@ -3203,14 +3214,14 @@ BeforeAll {
     $FixtureInsideTry = @(
         'function Invoke-Fixture {'
         '    while ($true) {'
-        '        try { SESSION; LATCH; SUPERSEDE; Invoke-MgGraphRequest @InvokeParams } catch { throw }'
+        '        try { SESSION; LATCH; SUPERSEDE; ACCESS; Invoke-MgGraphRequest @InvokeParams } catch { throw }'
         '    }'
         '}'
     )
     $FixtureNested = @(
         'function Invoke-Fixture {'
         '    while ($true) {'
-        '        if ($true) { SESSION; LATCH; SUPERSEDE }'
+        '        if ($true) { SESSION; LATCH; SUPERSEDE; ACCESS }'
         '        try { Invoke-MgGraphRequest @InvokeParams } catch { throw }'
         '    }'
         '}'
@@ -3221,6 +3232,7 @@ BeforeAll {
         '        SESSION'
         '        LATCH'
         '        SUPERSEDE'
+        '        ACCESS'
         '        try { Invoke-MgGraphRequest @InvokeParams } catch { throw }'
         '    }'
         '    try { Invoke-MgGraphRequest @Other } catch { throw }'
@@ -3232,6 +3244,7 @@ BeforeAll {
         '        SESSION'
         '        LATCH'
         '        SUPERSEDE'
+        '        ACCESS'
         '        try { Initialize-OERAuth @AuthParams; Invoke-MgGraphRequest @InvokeParams } catch { throw }'
         '    }'
         '}'
@@ -3240,6 +3253,7 @@ BeforeAll {
         'function Invoke-Fixture {'
         '    LATCH'
         '    SUPERSEDE'
+        '    ACCESS'
         '    try { iwr @InvokeParams } catch { throw }'
         '}'
     )
@@ -3251,6 +3265,7 @@ BeforeAll {
         '    SESSION'
         '    LATCH'
         '    SUPERSEDE'
+        '    ACCESS'
         '    if ($Run) {'
         '        BETWEEN'
         '        try { Invoke-MgGraphRequest @InvokeParams } catch { throw }'
@@ -3265,6 +3280,7 @@ BeforeAll {
         '        SESSION'
         '        LATCH'
         '        SUPERSEDE'
+        '        ACCESS'
         '        try { Invoke-MgGraphRequest @InvokeParams } catch { Start-Sleep -Seconds 1; Initialize-OERAuth @AuthParams; return Invoke-MgGraphRequest @InvokeParams }'
         '    }'
         '}'
@@ -3275,6 +3291,7 @@ BeforeAll {
         '        SESSION'
         '        LATCH'
         '        SUPERSEDE'
+        '        ACCESS'
         '        try { Invoke-MgGraphRequest @InvokeParams } catch { throw } finally { Invoke-MgGraphRequest @InvokeParams }'
         '    }'
         '}'
@@ -3286,6 +3303,7 @@ BeforeAll {
         '        SESSION'
         '        LATCH'
         '        SUPERSEDE'
+        '        ACCESS'
         '        try { Invoke-MgGraphRequest @InvokeParams; Start-Sleep -Seconds 1; Initialize-OERAuth @AuthParams; Invoke-MgGraphRequest @InvokeParams } catch { throw }'
         '    }'
         '}'
@@ -3296,6 +3314,7 @@ BeforeAll {
         '        SESSION'
         '        LATCH'
         '        SUPERSEDE'
+        '        ACCESS'
         '        try { Invoke-MgGraphRequest @InvokeParams; Invoke-MgGraphRequest @Other } catch { throw }'
         '    }'
         '}'
@@ -3307,6 +3326,7 @@ BeforeAll {
         '        SESSION'
         '        LATCH'
         '        SUPERSEDE'
+        '        ACCESS'
         '        try { if ($Direct) { return Invoke-MgGraphRequest @InvokeParams }; BETWEEN $Attempt = Invoke-GraphAttempt @InvokeParams } catch { throw }'
         '    }'
         '}'
@@ -3321,6 +3341,7 @@ BeforeAll {
         '    LATCH'
         '    GAP'
         '    SUPERSEDE'
+        '    ACCESS'
         '    BETWEEN'
         '    try { Invoke-WebRequest @InvokeParams } catch { throw } finally { $Plain = $null }'
         '}'
@@ -3426,8 +3447,28 @@ BeforeAll {
         [PSCustomObject]@{ Name = 'Initialize-OERAuth between the session and the latch gate'; Statements = 1; Violations = 1; Session = $true
             Text = (New-OERGateFixtureText -Lines $FixtureLoop -Session ($FixtureSession + '; Initialize-OERAuth @AuthParams') -Latch $FixtureLatch -Supersede $FixtureSupersede) }
 
+        # The access gate (D7, read-only session), and its place after the supersession gate.
+        [PSCustomObject]@{ Name = 'access gate missing'; Statements = 1; Violations = 1; Session = $true
+            Text = (New-OERGateFixtureText -Lines $FixtureLoop -Session $FixtureSession -Latch $FixtureLatch -Supersede $FixtureSupersede -Access '') }
+        [PSCustomObject]@{ Name = 'access gate missing, the ARM shape'; Statements = 1; Violations = 1; Session = $false; Counts = $CountsWeb
+            Text = (New-OERGateFixtureText -Lines $FixtureArmBearer -Session '' -Latch $FixtureLatch -Supersede $FixtureSupersede -Access '') }
+        [PSCustomObject]@{ Name = 'access gate throws and never returns'; Statements = 1; Violations = 1; Session = $true
+            Text = (New-OERGateFixtureText -Lines $FixtureLoop -Session $FixtureSession -Latch $FixtureLatch -Supersede $FixtureSupersede -Access $FixtureAccessNoReturn) }
+        [PSCustomObject]@{ Name = 'access gate throws something other than ReadOnlySession'; Statements = 1; Violations = 1; Session = $true
+            Text = (New-OERGateFixtureText -Lines $FixtureLoop -Session $FixtureSession -Latch $FixtureLatch -Supersede $FixtureSupersede -Access $FixtureAccessOtherThrow) }
+        [PSCustomObject]@{ Name = 'access gate never asks Test-OERWriteRequest'; Statements = 1; Violations = 1; Session = $true
+            Text = (New-OERGateFixtureText -Lines $FixtureLoop -Session $FixtureSession -Latch $FixtureLatch -Supersede $FixtureSupersede -Access $FixtureAccessNoRead) }
+        [PSCustomObject]@{ Name = 'access gate ahead of the supersession gate'; Statements = 1; Violations = 1; Session = $true
+            Text = (New-OERGateFixtureText -Lines $FixtureLoop -Session $FixtureSession -Latch $FixtureLatch -Supersede $FixtureAccess -Access $FixtureSupersede) }
+        [PSCustomObject]@{ Name = 'Initialize-OERAuth between the supersession and the access gate'; Statements = 1; Violations = 1; Session = $true
+            Text = (New-OERGateFixtureText -Lines $FixtureLoop -Session $FixtureSession -Latch $FixtureLatch -Supersede ($FixtureSupersede + '; Initialize-OERAuth @AuthParams')) }
+        [PSCustomObject]@{ Name = 'access gate nested in an if block'; Statements = 1; Violations = 1; Session = $true
+            Text = (New-OERGateFixtureText -Lines $FixtureLoop -Session $FixtureSession -Latch $FixtureLatch -Supersede $FixtureSupersede -Access ('if ($Check) { ' + $FixtureAccess + ' }')) }
+        [PSCustomObject]@{ Name = 'the bearer token materialized between the supersession and the access gate'; Statements = 1; Violations = 0; Session = $false; Counts = $CountsWeb; Bearer = 2
+            Text = (New-OERGateFixtureText -Lines $FixtureArmBearer -Session '' -Latch $FixtureLatch -Supersede ($FixtureSupersede + '; ' + $FixturePlainByMember)) }
+
         # Bearer = the number of ARM bearer markers that must be found before the last gate, the
-        # supersession gate, ends.
+        # access gate, ends.
         [PSCustomObject]@{ Name = 'the ARM shape with both gates, the bearer token read by member after them'; Statements = 1; Violations = 0; Session = $false; Counts = $CountsWeb; Bearer = 0
             Text = (New-OERGateFixtureText -Lines $FixtureArmBearer -Session '' -Latch $FixtureLatch -Supersede $FixtureSupersede -Between $FixturePlainByMember) }
         [PSCustomObject]@{ Name = 'the bearer token read by index after both gates'; Statements = 1; Violations = 0; Session = $false; Counts = $CountsWeb; Bearer = 0
@@ -4280,8 +4321,8 @@ Describe 'Transport gate hygiene' -Tags 'SourceHygiene' {
             reach. The mutation proofs show the gate can fail on the real wrappers; these show it
             keeps failing for the same reasons, and in this run, on every machine.
         #>
-        $script:transportGateKnownAnswerCount | Should -Be 45 -Because (
-            'the known-answer table holds forty-five cases; a lower count means cases stopped running, and a higher one means the expected number here is updated deliberately')
+        $script:transportGateKnownAnswerCount | Should -Be 54 -Because (
+            'the known-answer table holds fifty-four cases; a lower count means cases stopped running, and a higher one means the expected number here is updated deliberately')
         $script:transportGateKnownAnswerFailures -join "`n" | Should -BeNullOrEmpty -Because @'
 The transport gate checker no longer reaches the verdict a known-answer case requires. Each line
 names the case and the count it expected. The checker is what the other assertions in this Describe
@@ -4296,7 +4337,8 @@ rest on, so fix it rather than the case; a case is changed only when the rule it
             without an It of its own is enforced all the same. Measured in Sprint 9 step 6b, before this
             It existed: the Get-OERDocumentTenantMismatch row alone, with its owner list emptied, left
             the gate green, since nothing read the row. Non-vacuity: the table holds EXACTLY the
-            fourteen commands listed below, compared as a sorted set (BL-124 point 5, Sprint 11 step
+            sixteen commands listed below (the two read-only session rows, Test-OERWriteRequest and
+            New-OERReadOnlySessionError, owned by the two wrappers, were added with the access gate), compared as a sorted set (BL-124 point 5, Sprint 11 step
             15). Until then a floor of fourteen held it (since the Get-OERSubscriptionHomeTenant row
             was added, BL-150; it held thirteen when this It was written), and a floor sees a row
             removed and a new one added in the same edit as no change at all. A row deleted from the
@@ -4324,9 +4366,11 @@ rest on, so fix it rather than the case; a case is changed only when the rule it
             'Invoke-RestMethod'
             'Invoke-WebRequest'
             'Lock-OERSignIn'
+            'New-OERReadOnlySessionError'
             'Register-OERSignInIdentity'
             'Resolve-OERTenantDomain'
             'Set-OERSessionUncertain'
+            'Test-OERWriteRequest'
             'Unlock-OERSignIn'
         )
         $ActualCommands = [string[]]@($script:transportGateOwners | ForEach-Object { $_.Command })
@@ -4790,14 +4834,15 @@ what the module sends that needs a decision of its own. Remove it, or widen this
             'a splatted argument hides its parameter names from this scan, so a credential could be passed through it unseen; write the parameters out')
     }
 
-    It 'precedes every Graph transport statement with the session gate, the latch gate and the supersession gate, in that order' {
+    It 'precedes every Graph transport statement with the session gate, the latch gate, the supersession gate and the access gate, in that order' {
         $script:transportGraphReport.Violations -join "`n" | Should -BeNullOrEmpty -Because @'
-Every request the Graph wrapper sends passes three gates first, in the statement block that holds the
+Every request the Graph wrapper sends passes four gates first, in the statement block that holds the
 request and in this order: the session gate (an if on Get-OERGraphSessionState that throws
 New-OERGraphSessionChangedError and then returns), the latch gate (the result of Get-OERSignInRefusal,
 and an if on it that throws New-OERSignInRefusedError and then returns) and the supersession gate (the
 result of Get-OERSignInSupersession, and an if on it that throws New-OERSignInSupersededError and then
-returns). Each gate's if ends before the next gate starts, so a changed session is still reported as
+returns) and the access gate (an if whose condition calls Test-OERWriteRequest and that throws
+New-OERReadOnlySessionError and then returns: a write on a session not signed in with -ReadWrite). Each gate's if ends before the next gate starts, so a changed session is still reported as
 GraphSessionChanged and a refused sign-in as SignInRefused. The return is load-bearing: a function
 carries on past its OWN throw under -ErrorAction SilentlyContinue or Ignore when no try is active up the
 call stack. The gates belong in the very block that holds the try, outside it, and with nothing from the
@@ -4816,15 +4861,16 @@ is a send path no gate stands in front of. Route the call through Invoke-GraphSi
 '@
     }
 
-    It 'precedes the ARM transport statement with the latch gate and the supersession gate, in that order, and materializes the bearer token after both' {
+    It 'precedes the ARM transport statement with the latch gate, the supersession gate and the access gate, in that order, and materializes the bearer token after all three' {
         $script:transportArmReport.Misplaced -join "`n" | Should -BeNullOrEmpty -Because (
             'Invoke-ArmCall is the one function that sends an ARM request; a call of Invoke-WebRequest from any other function in the ARM wrapper is a send path no gate stands in front of')
         $script:transportArmReport.Violations -join "`n" | Should -BeNullOrEmpty -Because @'
-The ARM wrapper's one request passes two gates first, in this order: the latch gate (the result of
+The ARM wrapper's one request passes three gates first, in this order: the latch gate (the result of
 Get-OERSignInRefusal, and an if on it that throws New-OERSignInRefusedError and then returns) and the
 supersession gate (the result of Get-OERSignInSupersession, and an if on it that throws
-New-OERSignInSupersededError and then returns), the latch gate's if ending before the supersession gate
-starts. Both stand in the very block that holds the try that sends the request, with no
+New-OERSignInSupersededError and then returns) and the access gate (an if whose condition calls
+Test-OERWriteRequest and that throws New-OERReadOnlySessionError and then returns), each gate's if ending
+before the next one starts. Both stand in the very block that holds the try that sends the request, with no
 Initialize-OERAuth or Start-Sleep from the first of them to that try. The send sits in the BODY of the
 try, which holds exactly one Invoke-WebRequest. ARM has no session gate, by design: its token is not a
 Graph SDK session. Add the missing gate, put the gates back in order or remove the extra send; do not
@@ -4832,8 +4878,8 @@ exempt a statement.
 '@
         $script:transportArmBearerViolations -join "`n" | Should -BeNullOrEmpty -Because @'
 The bearer token is materialized from the cached SecureString only at the request boundary, and only
-AFTER the last gate, the supersession gate: a gate placed after the materialization has already put the
-plaintext token of a refused or superseded command in memory. Keep both gates ahead of the $Plain
+AFTER the last gate, the access gate: a gate placed after the materialization has already put the
+plaintext token of a refused or superseded command in memory. Keep all three gates ahead of the $Plain
 assignment and of every ArmToken read, whether it dots into the auth state (.ArmToken) or indexes it
 (['ArmToken']).
 '@
