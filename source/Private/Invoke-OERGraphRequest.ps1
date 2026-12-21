@@ -917,6 +917,16 @@ function Invoke-OERGraphRequest {
                 throw (New-OERSignInSupersededError -Command $SignInSupersession)
                 return
             }
+            # SEC (D7, read-only session): never a write request on a session signed in read-only. Checked after the supersession gate.
+            # Test-OERWriteRequest is the single owner of what a write is; a state without Access, or no state,
+            # counts as read-only, so this fails closed. Nothing is sent. The return is load-bearing, as after
+            # each gate above.
+            if ((Test-OERWriteRequest -Method $SingleMethod -Uri $SingleUri -Transport 'Graph') -and
+                $script:_OERAuthState.Access -cne 'ReadWrite') {
+                throw (New-OERReadOnlySessionError -Method $SingleMethod)
+                return
+            }
+
             $Attempt = $null
             try {
                 if (-not $SingleExpectedErrorCode) { return Invoke-MgGraphRequest @InvokeParams }
@@ -1066,6 +1076,16 @@ function Invoke-OERGraphRequest {
                 return
             }
 
+            # SEC (D7, read-only session): the access gate too; see the one at the top of the loop. The claims retry sends a write again after a step-up.
+            # Test-OERWriteRequest is the single owner of what a write is; a state without Access, or no state,
+            # counts as read-only, so this fails closed. Nothing is sent. The return is load-bearing, as after
+            # each gate above.
+            if ((Test-OERWriteRequest -Method $SingleMethod -Uri $SingleUri -Transport 'Graph') -and
+                $script:_OERAuthState.Access -cne 'ReadWrite') {
+                throw (New-OERReadOnlySessionError -Method $SingleMethod)
+                return
+            }
+
             # -- Retry once with the upgraded token --
             # Routed through Invoke-GraphAttempt like the first attempt: under -SkipHttpErrorCheck a
             # second failure comes back as DATA, and returning it here would hand the caller a Graph
@@ -1167,6 +1187,16 @@ function Invoke-OERGraphRequest {
                 throw (New-OERSignInSupersededError -Command $SignInSupersession)
                 return
             }
+            # SEC (D7, read-only session): the access gate too; see the one at the top of the loop. The token refresh retry sends a write again.
+            # Test-OERWriteRequest is the single owner of what a write is; a state without Access, or no state,
+            # counts as read-only, so this fails closed. Nothing is sent. The return is load-bearing, as after
+            # each gate above.
+            if ((Test-OERWriteRequest -Method $SingleMethod -Uri $SingleUri -Transport 'Graph') -and
+                $script:_OERAuthState.Access -cne 'ReadWrite') {
+                throw (New-OERReadOnlySessionError -Method $SingleMethod)
+                return
+            }
+
             # Same reason as the claims retry above: a soft failure must not read as a success.
             $RefreshAttempt = $null
             $RefreshRetryFailed = $false

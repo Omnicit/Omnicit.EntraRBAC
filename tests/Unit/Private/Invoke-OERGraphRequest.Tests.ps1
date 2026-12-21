@@ -1610,8 +1610,11 @@ Describe 'Invoke-OERGraphRequest verbose output' {
     It 'emits one verbose line naming the method and uri' {
         Mock -ModuleName $script:moduleName Invoke-MgGraphRequest { @{ value = @() } }
         $Verbose = InModuleScope $script:moduleName {
-            (Invoke-OERGraphRequest -Method POST -Uri 'v1.0/groups' -Body @{ displayName = 'x' } -Verbose 4>&1) |
-                Where-Object { $_ -is [System.Management.Automation.VerboseRecord] }
+            $script:_OERAuthState = @{ Access = 'ReadWrite' }
+            try {
+                (Invoke-OERGraphRequest -Method POST -Uri 'v1.0/groups' -Body @{ displayName = 'x' } -Verbose 4>&1) |
+                    Where-Object { $_ -is [System.Management.Automation.VerboseRecord] }
+            } finally { $script:_OERAuthState = $null }
         }
         ($Verbose.Message -join "`n") | Should -Match '\[Invoke-OERGraphRequest\] POST v1\.0/groups'
     }
@@ -1619,8 +1622,11 @@ Describe 'Invoke-OERGraphRequest verbose output' {
     It 'never writes the request body or an authorization header to the verbose stream' {
         Mock -ModuleName $script:moduleName Invoke-MgGraphRequest { @{ value = @() } }
         $Verbose = InModuleScope $script:moduleName {
-            (Invoke-OERGraphRequest -Method POST -Uri 'v1.0/groups' -Body @{ secretish = 'do-not-log-me' } -Verbose 4>&1) |
-                Where-Object { $_ -is [System.Management.Automation.VerboseRecord] }
+            $script:_OERAuthState = @{ Access = 'ReadWrite' }
+            try {
+                (Invoke-OERGraphRequest -Method POST -Uri 'v1.0/groups' -Body @{ secretish = 'do-not-log-me' } -Verbose 4>&1) |
+                    Where-Object { $_ -is [System.Management.Automation.VerboseRecord] }
+            } finally { $script:_OERAuthState = $null }
         }
         $Text = $Verbose.Message -join "`n"
         $Text | Should -Not -Match 'do-not-log-me'
@@ -7426,7 +7432,7 @@ Describe 'Invoke-OERGraphRequest follows a redirect only without the token (Spri
     ) {
         InModuleScope $script:moduleName -Parameters @{ Method = $Method; WithBody = $WithBody; Expected = $Expected } {
             param($Method, $WithBody, $Expected)
-            $script:_OERAuthState = $null
+            $script:_OERAuthState = @{ Access = 'ReadWrite' }
             Mock Invoke-MgGraphRequest {
                 $global:OERRedirectGraphSends.Add(@($PesterBoundParameters.Keys | Sort-Object))
                 @{ value = @() }
@@ -7518,5 +7524,146 @@ Describe 'Invoke-OERGraphRequest follows a redirect only without the token (Spri
         foreach ($Name in @('Headers', 'GraphRequestSession', 'SessionVariable', 'UserAgent')) {
             $global:OERRedirectGraphSends[0] | Should -Not -Contain $Name
         }
+    }
+}
+
+Describe 'Invoke-OERGraphRequest access gate (read-only session)' {
+    BeforeEach {
+        InModuleScope $script:moduleName {
+            $script:_OERAuthState = $null
+            Remove-Variable -Scope Script -Name _OERSignInIdentity -ErrorAction Ignore
+        }
+    }
+
+    AfterEach {
+        InModuleScope $script:moduleName {
+            $script:_OERAuthState = $null
+            Remove-Variable -Scope Script -Name _OERSignInIdentity -ErrorAction Ignore
+        }
+    }
+
+    It 'refuses a <Method> write on a session whose Access is <Label>, sending nothing, with ReadOnlySession' -ForEach @(
+        @{ Label = 'Read'; Method = 'POST'; State = @{ TenantId = 'contoso'; AuthMethod = 'Interactive'; ClientId = $null; Access = 'Read' } }
+        @{ Label = 'Read'; Method = 'PATCH'; State = @{ TenantId = 'contoso'; AuthMethod = 'Interactive'; ClientId = $null; Access = 'Read' } }
+        @{ Label = 'Read'; Method = 'PUT'; State = @{ TenantId = 'contoso'; AuthMethod = 'Interactive'; ClientId = $null; Access = 'Read' } }
+        @{ Label = 'Read'; Method = 'DELETE'; State = @{ TenantId = 'contoso'; AuthMethod = 'Interactive'; ClientId = $null; Access = 'Read' } }
+        @{ Label = 'absent (a state without Access)'; Method = 'POST'; State = @{ TenantId = 'contoso'; AuthMethod = 'Interactive'; ClientId = $null } }
+        @{ Label = 'readwrite in another letter case'; Method = 'POST'; State = @{ TenantId = 'contoso'; AuthMethod = 'Interactive'; ClientId = $null; Access = 'readwrite' } }
+        @{ Label = 'empty'; Method = 'POST'; State = @{ TenantId = 'contoso'; AuthMethod = 'Interactive'; ClientId = $null; Access = '' } }
+        @{ Label = 'null (no state at all)'; Method = 'POST'; State = $null }
+    ) {
+        Mock -ModuleName $script:moduleName Invoke-MgGraphRequest { @{ value = @() } }
+        $Caught = InModuleScope $script:moduleName -Parameters @{ S = $State; M = $Method } {
+            param($S, $M)
+            $script:_OERAuthState = $S
+            $Caught = $null
+            try { $null = Invoke-OERGraphRequest -Method $M -Uri 'v1.0/groups' -Body @{ displayName = 'x' } } catch { $Caught = $PSItem }
+            $Caught
+        }
+        $Caught | Should -Not -BeNullOrEmpty
+        $Caught.FullyQualifiedErrorId | Should -BeLike 'ReadOnlySession*'
+        $Caught.CategoryInfo.Category | Should -Be 'PermissionDenied'
+        $Caught.Exception.Message | Should -Match 'Connect-OER -ReadWrite'
+        Should -Invoke -ModuleName $script:moduleName Invoke-MgGraphRequest -Times 0
+    }
+
+    It 'sends a write on a session whose Access is ReadWrite' {
+        Mock -ModuleName $script:moduleName Invoke-MgGraphRequest { @{ id = 'new' } }
+        InModuleScope $script:moduleName {
+            $script:_OERAuthState = @{ TenantId = 'contoso'; AuthMethod = 'Interactive'; ClientId = $null; Access = 'ReadWrite' }
+            (Invoke-OERGraphRequest -Method POST -Uri 'v1.0/groups' -Body @{ displayName = 'x' }).id | Should -Be 'new'
+        }
+        Should -Invoke -ModuleName $script:moduleName Invoke-MgGraphRequest -Times 1 -Exactly
+    }
+
+    It 'sends a GET on a read-only session, and on a state without Access' {
+        Mock -ModuleName $script:moduleName Invoke-MgGraphRequest { @{ value = @('ok') } }
+        InModuleScope $script:moduleName {
+            $script:_OERAuthState = @{ TenantId = 'contoso'; AuthMethod = 'Interactive'; ClientId = $null; Access = 'Read' }
+            (Invoke-OERGraphRequest -Uri 'v1.0/groups').value | Should -Be 'ok'
+            $script:_OERAuthState = @{ TenantId = 'contoso'; AuthMethod = 'Interactive'; ClientId = $null }
+            (Invoke-OERGraphRequest -Uri 'v1.0/groups').value | Should -Be 'ok'
+        }
+        Should -Invoke -ModuleName $script:moduleName Invoke-MgGraphRequest -Times 2 -Exactly
+    }
+
+    It 'sends the read POST <Uri> on a read-only session' -ForEach @(
+        @{ Uri = 'v1.0/directoryObjects/getByIds' }
+        @{ Uri = 'v1.0/directoryObjects/00000000-0000-0000-0000-000000000001/getMemberGroups' }
+    ) {
+        Mock -ModuleName $script:moduleName Invoke-MgGraphRequest { @{ value = @('ok') } }
+        InModuleScope $script:moduleName -Parameters @{ U = $Uri } {
+            param($U)
+            $script:_OERAuthState = @{ TenantId = 'contoso'; AuthMethod = 'Interactive'; ClientId = $null; Access = 'Read' }
+            (Invoke-OERGraphRequest -Method POST -Uri $U -Body @{ ids = @('x') }).value | Should -Be 'ok'
+        }
+        Should -Invoke -ModuleName $script:moduleName Invoke-MgGraphRequest -Times 1 -Exactly
+    }
+
+    It 'refuses a POST to a segment that only contains getByIds' {
+        Mock -ModuleName $script:moduleName Invoke-MgGraphRequest { @{ value = @() } }
+        $Caught = InModuleScope $script:moduleName {
+            $script:_OERAuthState = @{ TenantId = 'contoso'; AuthMethod = 'Interactive'; ClientId = $null; Access = 'Read' }
+            $Caught = $null
+            try { $null = Invoke-OERGraphRequest -Method POST -Uri 'v1.0/x/getByIdsFoo' -Body @{} } catch { $Caught = $PSItem }
+            $Caught
+        }
+        $Caught.FullyQualifiedErrorId | Should -BeLike 'ReadOnlySession*'
+        Should -Invoke -ModuleName $script:moduleName Invoke-MgGraphRequest -Times 0
+    }
+
+    It 'stands after the supersession gate: a write on a read-only session that is also superseded is refused as SignInSuperseded' {
+        Mock -ModuleName $script:moduleName Invoke-MgGraphRequest { @{ value = @() } }
+        $Caught = InModuleScope $script:moduleName {
+            function Invoke-SupersededWriter {
+                [CmdletBinding()]
+                param()
+                $script:_OERAuthState = @{ TenantId = '44444444-4444-4444-4444-444444444444'; AuthMethod = 'Interactive'; ClientId = ''; Environment = 'Global'; Access = 'Read' }
+                Register-OERSignInIdentity -Invocation $MyInvocation
+                $script:_OERAuthState.TenantId = '77777777-7777-7777-7777-777777777777'
+                $Caught = $null
+                try { $null = Invoke-OERGraphRequest -Method PATCH -Uri 'v1.0/groups/x' -Body @{ displayName = 'x' } } catch { $Caught = $PSItem }
+                $Caught
+            }
+            Invoke-SupersededWriter
+        }
+        $Caught.FullyQualifiedErrorId | Should -BeLike 'SignInSuperseded*'
+        Should -Invoke -ModuleName $script:moduleName Invoke-MgGraphRequest -Times 0
+    }
+
+    It 'refuses the retry of a write when the refresh left a session that is no longer read-write' {
+        $script:AccessAttempt = 0
+        Mock -ModuleName $script:moduleName Invoke-MgGraphRequest {
+            $script:AccessAttempt++
+            if ($script:AccessAttempt -eq 1) { throw [System.Exception]::new('InvalidAuthenticationToken: token is expired') }
+            @{ id = 'retried' }
+        }
+        Mock -ModuleName $script:moduleName Initialize-OERAuth { & (Get-Module Omnicit.EntraRBAC) { $script:_OERAuthState.Access = 'Read' } }
+        $Caught = InModuleScope $script:moduleName {
+            $script:_OERAuthState = @{ TenantId = 'contoso'; AuthMethod = 'Interactive'; ClientId = $null; Access = 'ReadWrite' }
+            $Caught = $null
+            try { $null = Invoke-OERGraphRequest -Method POST -Uri 'v1.0/groups' -Body @{ displayName = 'x' } } catch { $Caught = $PSItem }
+            $Caught
+        }
+        $Caught.FullyQualifiedErrorId | Should -BeLike 'ReadOnlySession*'
+        Should -Invoke -ModuleName $script:moduleName Invoke-MgGraphRequest -Times 1 -Exactly
+    }
+
+    It 'refuses the retry of a write after a claims challenge step-up that left a session that is no longer read-write' {
+        $script:AccessClaimsAttempt = 0
+        Mock -ModuleName $script:moduleName Invoke-MgGraphRequest {
+            $script:AccessClaimsAttempt++
+            if ($script:AccessClaimsAttempt -eq 1) { throw [System.Exception]::new('WWW-Authenticate: Bearer claims="eyJhY2Nlc3MiOnt9fQ"') }
+            @{ id = 'retried' }
+        }
+        Mock -ModuleName $script:moduleName Initialize-OERAuth { & (Get-Module Omnicit.EntraRBAC) { $script:_OERAuthState.Access = 'Read' } }
+        $Caught = InModuleScope $script:moduleName {
+            $script:_OERAuthState = @{ TenantId = 'contoso'; AuthMethod = 'Interactive'; ClientId = $null; Access = 'ReadWrite' }
+            $Caught = $null
+            try { $null = Invoke-OERGraphRequest -Method PATCH -Uri 'v1.0/groups/x' -Body @{ displayName = 'x' } } catch { $Caught = $PSItem }
+            $Caught
+        }
+        $Caught.FullyQualifiedErrorId | Should -BeLike 'ReadOnlySession*'
+        Should -Invoke -ModuleName $script:moduleName Invoke-MgGraphRequest -Times 1 -Exactly
     }
 }

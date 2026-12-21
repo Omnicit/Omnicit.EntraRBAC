@@ -213,6 +213,19 @@ function Invoke-OERArmRequest {
             return
         }
 
+        # SEC (D7, read-only session): never an ARM write request on a session signed in read-only. After
+        # the supersession gate, so the earlier refusals are still reported as themselves, and before the
+        # host check and before the bearer token is materialized, so a refused write reads no token.
+        # Test-OERWriteRequest is the single owner of what a write is; a state without Access, or no
+        # state, counts as read-only, so this fails closed. Every send of this wrapper passes here -- the
+        # first, each throttled retry, the 401 retry and every page. The return is load-bearing, as after
+        # each gate above.
+        if ((Test-OERWriteRequest -Method $CallMethod -Uri $CallPath -Transport 'Arm') -and
+            $script:_OERAuthState.Access -cne 'ReadWrite') {
+            throw (New-OERReadOnlySessionError -Method $CallMethod)
+            return
+        }
+
         # SEC (BL-177, A9): the bearer token goes to the Azure Resource Manager host of the session's own
         # cloud and nowhere else. The address is "$BaseUrl$CallPath" and callers put a value they were
         # given first in $CallPath, so a path that begins with a host suffix ('.contoso.invalid/x'), with

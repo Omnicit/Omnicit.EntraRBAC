@@ -15,6 +15,7 @@ Describe 'Invoke-OERArmRequest' {
             $script:_OERAuthState = @{
                 AuthMethod     = 'Interactive'
                 TenantId       = 'organizations'
+                Access         = 'ReadWrite'
                 ArmToken       = (ConvertTo-SecureString 'fake-arm-token' -AsPlainText -Force)
                 ArmResourceUrl = 'https://management.azure.com/'
             }
@@ -95,6 +96,7 @@ Describe 'Invoke-OERArmRequest' {
     It 'forwards the cached ClientId when force-refreshing after a 401' {
         InModuleScope Omnicit.EntraRBAC {
             $script:_OERAuthState = @{
+                Access = 'ReadWrite'
                 TenantId       = 'contoso.onmicrosoft.com'
                 AuthMethod     = 'ManagedIdentity'
                 ClientId       = 'aaaa0000-0000-0000-0000-000000000099'
@@ -127,6 +129,7 @@ Describe 'Invoke-OERArmRequest' {
     It 'omits ClientId when the cached state has none' {
         InModuleScope Omnicit.EntraRBAC {
             $script:_OERAuthState = @{
+                Access = 'ReadWrite'
                 TenantId       = 'contoso.onmicrosoft.com'
                 AuthMethod     = 'Interactive'
                 ClientId       = $null
@@ -282,6 +285,7 @@ Describe 'Invoke-OERArmRequest' {
     It 'force-refreshes and retries once when a PAGE fetch 401s, and does not refresh twice' {
         InModuleScope Omnicit.EntraRBAC {
             $script:_OERAuthState = @{
+                Access = 'ReadWrite'
                 TenantId       = 'contoso'
                 AuthMethod     = 'Interactive'
                 ClientId       = ''
@@ -314,6 +318,7 @@ Describe 'Invoke-OERArmRequest' {
     It 'surfaces an app-only page 401 as AppOnlyTokenRefreshUnsatisfiable instead of refreshing' {
         InModuleScope Omnicit.EntraRBAC {
             $script:_OERAuthState = @{
+                Access = 'ReadWrite'
                 TenantId       = 'contoso'
                 AuthMethod     = 'ClientSecret'
                 ClientId       = 'app-id'
@@ -341,6 +346,7 @@ Describe 'Invoke-OERArmRequest' {
     It 'budgets exactly one refresh across a two-page 401 walk, not one refresh per page' {
         InModuleScope Omnicit.EntraRBAC {
             $script:_OERAuthState = @{
+                Access = 'ReadWrite'
                 TenantId       = 'contoso'
                 AuthMethod     = 'Interactive'
                 ClientId       = ''
@@ -486,6 +492,7 @@ Describe 'Invoke-OERArmRequest verbose output' {
     BeforeEach {
         InModuleScope Omnicit.EntraRBAC {
             $script:_OERAuthState = @{
+                Access = 'ReadWrite'
                 AuthMethod     = 'Interactive'
                 TenantId       = 'organizations'
                 ArmToken       = (ConvertTo-SecureString 'fake-arm-token' -AsPlainText -Force)
@@ -542,6 +549,7 @@ Describe 'Invoke-OERArmRequest throttling' {
     BeforeEach {
         InModuleScope Omnicit.EntraRBAC {
             $script:_OERAuthState = @{
+                Access = 'ReadWrite'
                 AuthMethod     = 'Interactive'
                 TenantId       = 'organizations'
                 ArmToken       = (ConvertTo-SecureString 'fake-arm-token' -AsPlainText -Force)
@@ -1008,6 +1016,7 @@ Describe 'Invoke-OERArmRequest sign-in latch gate (A19)' {
     BeforeEach {
         InModuleScope Omnicit.EntraRBAC {
             $script:_OERAuthState = @{
+                Access = 'ReadWrite'
                 AuthMethod     = 'Interactive'
                 TenantId       = '44444444-4444-4444-4444-444444444444'
                 ArmToken       = (ConvertTo-SecureString 'NOT-A-REAL-TOKEN-arm' -AsPlainText -Force)
@@ -1182,6 +1191,7 @@ Describe 'Invoke-OERArmRequest sign-in latch gate (A19)' {
             Import-Module Omnicit.EntraRBAC
             & (Get-Module Omnicit.EntraRBAC) {
                 $script:_OERAuthState = @{
+                    Access = 'ReadWrite'
                     AuthMethod     = 'Interactive'
                     TenantId       = '44444444-4444-4444-4444-444444444444'
                     ArmToken       = (ConvertTo-SecureString 'NOT-A-REAL-TOKEN-arm' -AsPlainText -Force)
@@ -1220,6 +1230,7 @@ Describe 'Invoke-OERArmRequest sign-in latch gate (A19)' {
             # which latches its caller -- the wrapper's Invoke-ArmCallWithRefresh -- before the token call.
             & (Get-Module Omnicit.EntraRBAC) {
                 $script:_OERAuthState = @{
+                    Access = 'ReadWrite'
                     TenantId = '44444444-4444-4444-4444-444444444444'; AuthMethod = 'Interactive'
                     ClientId = ''; Environment = 'Global'; GraphTokenExpiry = [DateTime]::UtcNow.AddHours(1)
                     ArmToken = ConvertTo-SecureString 'NOT-A-REAL-TOKEN-arm' -AsPlainText -Force
@@ -1315,6 +1326,7 @@ Describe 'Invoke-OERArmRequest sign-in supersession gate (A20)' {
 Import-Module Omnicit.EntraRBAC
 & (Get-Module Omnicit.EntraRBAC) {
     $script:_OERAuthState = @{
+        Access = 'ReadWrite'
         TenantId = '44444444-4444-4444-4444-444444444444'; AuthMethod = 'Interactive'
         ClientId = ''; Environment = 'Global'; GraphTokenExpiry = [DateTime]::UtcNow.AddHours(1)
         ArmToken = ConvertTo-SecureString 'NOT-A-REAL-TOKEN-arm' -AsPlainText -Force
@@ -1380,6 +1392,7 @@ foreach ($Record in $Records) { 'ERROR: {0}' -f $Record }
     BeforeEach {
         InModuleScope Omnicit.EntraRBAC {
             $script:_OERAuthState = @{
+                Access = 'ReadWrite'
                 AuthMethod     = 'Interactive'
                 TenantId       = '44444444-4444-4444-4444-444444444444'
                 ClientId       = ''
@@ -1628,6 +1641,7 @@ Describe 'Invoke-OERArmRequest -All never returns a partial walk and never loops
     BeforeEach {
         InModuleScope Omnicit.EntraRBAC {
             $script:_OERAuthState = @{
+                Access = 'ReadWrite'
                 AuthMethod     = 'Interactive'
                 TenantId       = 'organizations'
                 ArmToken       = (ConvertTo-SecureString 'fake-arm-token' -AsPlainText -Force)
@@ -2051,6 +2065,7 @@ Describe 'Invoke-OERArmRequest -RequireValue refuses an answer that is not a lis
     BeforeEach {
         InModuleScope Omnicit.EntraRBAC {
             $script:_OERAuthState = @{
+                Access = 'ReadWrite'
                 AuthMethod     = 'Interactive'
                 TenantId       = 'organizations'
                 ArmToken       = (ConvertTo-SecureString 'fake-arm-token' -AsPlainText -Force)
@@ -2223,6 +2238,7 @@ Import-Module Omnicit.EntraRBAC
 & (Get-Module Omnicit.EntraRBAC) {
     param($Method)
     $script:_OERAuthState = @{
+        Access = 'ReadWrite'
         TenantId = '44444444-4444-4444-4444-444444444444'; AuthMethod = $Method
         ClientId = '33333333-3333-3333-3333-333333333333'; Environment = 'Global'
         ArmToken = ConvertTo-SecureString 'NOT-A-REAL-TOKEN-arm' -AsPlainText -Force
@@ -2943,6 +2959,7 @@ foreach ($Id in $Ids) { 'ERROR ID: {0}' -f $Id }
         $HitsBefore = @($global:OERTransportTripwireHits).Count
         $R = Invoke-ArmNoTokenProbe -State {
             $script:_OERAuthState = @{
+                Access = 'ReadWrite'
                 TenantId = '44444444-4444-4444-4444-444444444444'; AuthMethod = 'Interactive'
                 ClientId = ''; Environment = 'Global'
                 ArmTokenExpiry = [DateTime]::UtcNow.AddHours(1)
@@ -2961,6 +2978,7 @@ foreach ($Id in $Ids) { 'ERROR ID: {0}' -f $Id }
         $HitsBefore = @($global:OERTransportTripwireHits).Count
         $R = Invoke-ArmNoTokenProbe -State {
             $script:_OERAuthState = @{
+                Access = 'ReadWrite'
                 TenantId = '44444444-4444-4444-4444-444444444444'; AuthMethod = 'Interactive'
                 ClientId = ''; Environment = 'Global'
                 ArmToken = ConvertTo-SecureString '   ' -AsPlainText -Force
@@ -3364,6 +3382,7 @@ Describe 'Invoke-OERArmRequest sends the token only to the cloud''s own host (BL
     It 'order: a latched command with a host suffix is still told SignInRefused' {
         $Caught = InModuleScope Omnicit.EntraRBAC {
             $script:_OERAuthState = @{
+                Access = 'ReadWrite'
                 AuthMethod     = 'Interactive'
                 TenantId       = '44444444-4444-4444-4444-444444444444'
                 ArmToken       = (ConvertTo-SecureString 'NOT-A-REAL-TOKEN-arm' -AsPlainText -Force)
@@ -3389,6 +3408,7 @@ Describe 'Invoke-OERArmRequest sends the token only to the cloud''s own host (BL
     It 'order: a superseded command with a host suffix is still told SignInSuperseded' {
         $Caught = InModuleScope Omnicit.EntraRBAC {
             $script:_OERAuthState = @{
+                Access = 'ReadWrite'
                 AuthMethod     = 'Interactive'
                 TenantId       = '44444444-4444-4444-4444-444444444444'
                 ArmToken       = (ConvertTo-SecureString 'NOT-A-REAL-TOKEN-arm' -AsPlainText -Force)
@@ -3424,6 +3444,7 @@ Describe 'Invoke-OERArmRequest refuses another host and stops, outside any try (
 Import-Module Omnicit.EntraRBAC
 & (Get-Module Omnicit.EntraRBAC) {
     $script:_OERAuthState = @{
+        Access = 'ReadWrite'
         TenantId = '44444444-4444-4444-4444-444444444444'; AuthMethod = 'Interactive'
         ClientId = ''; Environment = 'Global'
         ArmToken = ConvertTo-SecureString 'NOT-A-REAL-TOKEN-arm' -AsPlainText -Force
@@ -3507,6 +3528,7 @@ Describe 'Invoke-OERArmRequest follows no redirect: the measured parameters and 
     BeforeEach {
         InModuleScope Omnicit.EntraRBAC {
             $script:_OERAuthState = @{
+                Access = 'ReadWrite'
                 AuthMethod     = 'Interactive'
                 TenantId       = 'organizations'
                 ArmToken       = (ConvertTo-SecureString 'NOT-A-REAL-TOKEN-arm' -AsPlainText -Force)
@@ -3663,6 +3685,7 @@ Describe 'Invoke-OERArmRequest refuses a redirect (Sprint 16 step 1, BL-185, A9)
     BeforeEach {
         InModuleScope Omnicit.EntraRBAC {
             $script:_OERAuthState = @{
+                Access = 'ReadWrite'
                 AuthMethod     = 'Interactive'
                 TenantId       = 'organizations'
                 ArmToken       = (ConvertTo-SecureString 'NOT-A-REAL-TOKEN-arm' -AsPlainText -Force)
@@ -3835,5 +3858,140 @@ Describe 'Invoke-OERArmRequest refuses a redirect (Sprint 16 step 1, BL-185, A9)
         $Out = InModuleScope Omnicit.EntraRBAC { Invoke-OERArmRequest -Path '/subscriptions?api-version=2022-12-01' -ErrorAction Stop }
         $Out.value[0].id | Should -BeExactly 'b'
         Should -Invoke -ModuleName Omnicit.EntraRBAC Invoke-WebRequest -Times 2 -Exactly
+    }
+}
+
+Describe 'Invoke-OERArmRequest access gate (read-only session)' {
+    BeforeEach {
+        InModuleScope Omnicit.EntraRBAC {
+            $script:_OERAuthState = $null
+            Remove-Variable -Scope Script -Name _OERSignInIdentity -ErrorAction Ignore
+        }
+    }
+
+    AfterEach {
+        InModuleScope Omnicit.EntraRBAC {
+            $script:_OERAuthState = $null
+            Remove-Variable -Scope Script -Name _OERSignInIdentity -ErrorAction Ignore
+        }
+    }
+
+    It 'refuses a <Method> write on a session whose Access is <Label>, sending nothing and reading no token, with ReadOnlySession' -ForEach @(
+        @{ Label = 'Read'; Method = 'PUT'; Access = 'Read'; HasState = $true }
+        @{ Label = 'Read'; Method = 'PATCH'; Access = 'Read'; HasState = $true }
+        @{ Label = 'Read'; Method = 'DELETE'; Access = 'Read'; HasState = $true }
+        @{ Label = 'Read'; Method = 'POST'; Access = 'Read'; HasState = $true }
+        @{ Label = 'absent (a state without Access)'; Method = 'PUT'; Access = $null; HasState = $true }
+        @{ Label = 'empty'; Method = 'PUT'; Access = ''; HasState = $true }
+        @{ Label = 'readwrite in another letter case'; Method = 'PUT'; Access = 'readwrite'; HasState = $true }
+        @{ Label = 'null (no state at all)'; Method = 'PUT'; Access = $null; HasState = $false }
+    ) {
+        InModuleScope Omnicit.EntraRBAC -Parameters @{ M = $Method; A = $Access; H = $HasState } {
+            param($M, $A, $H)
+            Mock Invoke-WebRequest { [PSCustomObject]@{ StatusCode = 200; Content = '{}' } }
+            # The state holds NO ArmToken: a gate placed after the token read would raise
+            # ArmTokenAcquisitionFailed, so the id below tells a refusal before the token read from one
+            # after it, and Invoke-WebRequest proves nothing was sent.
+            if ($H) {
+                $script:_OERAuthState = @{ AuthMethod = 'Interactive'; TenantId = 'organizations' }
+                if ($null -ne $A) { $script:_OERAuthState.Access = $A }
+            } else {
+                $script:_OERAuthState = $null
+            }
+            $Caught = $null
+            try { $null = Invoke-OERArmRequest -Method $M -Path '/subscriptions/x/resourceGroups/rg?api-version=2025-04-01' -Body @{ a = 1 } } catch { $Caught = $PSItem }
+            $Caught | Should -Not -BeNullOrEmpty
+            $Caught.FullyQualifiedErrorId | Should -BeLike 'ReadOnlySession*'
+            $Caught.CategoryInfo.Category | Should -Be 'PermissionDenied'
+            Should -Invoke Invoke-WebRequest -Times 0
+        }
+    }
+    It 'sends a write on a session whose Access is ReadWrite' {
+        InModuleScope Omnicit.EntraRBAC {
+            $script:_OERAuthState = @{
+                AuthMethod     = 'Interactive'
+                TenantId       = 'organizations'
+                Access         = 'ReadWrite'
+                ArmToken       = (ConvertTo-SecureString 'fake-arm-token' -AsPlainText -Force)
+                ArmResourceUrl = 'https://management.azure.com/'
+            }
+            Mock Invoke-WebRequest { [PSCustomObject]@{ StatusCode = 201; Content = '{"id":"x"}' } }
+            (Invoke-OERArmRequest -Method PUT -Path '/x?api-version=2022-04-01' -Body @{ a = 1 }).id | Should -Be 'x'
+            Should -Invoke Invoke-WebRequest -Times 1 -Exactly -ParameterFilter { $Method -eq 'PUT' }
+        }
+    }
+
+    It 'sends a GET on a read-only session' {
+        InModuleScope Omnicit.EntraRBAC {
+            $script:_OERAuthState = @{
+                AuthMethod     = 'Interactive'
+                TenantId       = 'organizations'
+                Access         = 'Read'
+                ArmToken       = (ConvertTo-SecureString 'fake-arm-token' -AsPlainText -Force)
+                ArmResourceUrl = 'https://management.azure.com/'
+            }
+            Mock Invoke-WebRequest { [PSCustomObject]@{ StatusCode = 200; Content = '{"value":[1]}' } }
+            @((Invoke-OERArmRequest -Path '/subscriptions?api-version=2022-12-01').value) | Should -Be @(1)
+            Should -Invoke Invoke-WebRequest -Times 1 -Exactly -ParameterFilter { $Method -eq 'GET' }
+        }
+    }
+
+    It 'sends the read POST getEntities on a read-only session' {
+        InModuleScope Omnicit.EntraRBAC {
+            $script:_OERAuthState = @{
+                AuthMethod     = 'Interactive'
+                TenantId       = 'organizations'
+                Access         = 'Read'
+                ArmToken       = (ConvertTo-SecureString 'fake-arm-token' -AsPlainText -Force)
+                ArmResourceUrl = 'https://management.azure.com/'
+            }
+            Mock Invoke-WebRequest { [PSCustomObject]@{ StatusCode = 200; Content = '{"value":[1]}' } }
+            $null = Invoke-OERArmRequest -Method POST -Path '/providers/Microsoft.Management/getEntities?api-version=2020-05-01&$view=GroupsOnly' -All
+            Should -Invoke Invoke-WebRequest -Times 1 -Exactly -ParameterFilter { $Method -eq 'POST' }
+        }
+    }
+
+    It 'refuses a POST to another path on a read-only session' {
+        InModuleScope Omnicit.EntraRBAC {
+            $script:_OERAuthState = @{
+                AuthMethod     = 'Interactive'
+                TenantId       = 'organizations'
+                Access         = 'Read'
+                ArmToken       = (ConvertTo-SecureString 'fake-arm-token' -AsPlainText -Force)
+                ArmResourceUrl = 'https://management.azure.com/'
+            }
+            Mock Invoke-WebRequest { [PSCustomObject]@{ StatusCode = 200; Content = '{}' } }
+            $Caught = $null
+            try { $null = Invoke-OERArmRequest -Method POST -Path '/subscriptions/x/providers/Microsoft.Authorization/roleAssignments?api-version=2022-04-01' -Body @{} } catch { $Caught = $PSItem }
+            $Caught.FullyQualifiedErrorId | Should -BeLike 'ReadOnlySession*'
+            Should -Invoke Invoke-WebRequest -Times 0
+        }
+    }
+
+    It 'stands after the supersession gate: a write on a read-only session that is also superseded is refused as SignInSuperseded' {
+        InModuleScope Omnicit.EntraRBAC {
+            Mock Invoke-WebRequest { [PSCustomObject]@{ StatusCode = 200; Content = '{}' } }
+            function Invoke-SupersededArmWriter {
+                [CmdletBinding()]
+                param()
+                $script:_OERAuthState = @{
+                    AuthMethod     = 'Interactive'
+                    TenantId       = '44444444-4444-4444-4444-444444444444'
+                    ClientId       = ''
+                    Environment    = 'Global'
+                    Access         = 'Read'
+                    ArmToken       = (ConvertTo-SecureString 'fake-arm-token' -AsPlainText -Force)
+                    ArmResourceUrl = 'https://management.azure.com/'
+                }
+                Register-OERSignInIdentity -Invocation $MyInvocation
+                $script:_OERAuthState.TenantId = '77777777-7777-7777-7777-777777777777'
+                $Caught = $null
+                try { $null = Invoke-OERArmRequest -Method PUT -Path '/x?api-version=2022-04-01' -Body @{} } catch { $Caught = $PSItem }
+                $Caught
+            }
+            $Caught = Invoke-SupersededArmWriter
+            $Caught.FullyQualifiedErrorId | Should -BeLike 'SignInSuperseded*'
+            Should -Invoke Invoke-WebRequest -Times 0
+        }
     }
 }
