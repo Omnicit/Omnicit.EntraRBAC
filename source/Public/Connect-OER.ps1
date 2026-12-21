@@ -209,9 +209,9 @@ function Connect-OER {
     Sign in with write permissions. Without it the session is read-only: an interactive or device code
     sign-in requests only the read permission set (with the built-in Microsoft Graph Command Line Tools
     application and with your own -ClientId alike), and the module sends no write request on the
-    session; such a request is refused with ReadOnlySession before anything is sent. With -ReadWrite
+    session; such a request is refused with ReadOnlySession before it is sent. With -ReadWrite
     the sign-in requests the read and write permission set and the session may write. A cmdlet that
-    signs in by itself, with no Connect-OER, signs in read-only too, and one run on a session connected
+    signs in by itself, with no Connect-OER, signs in read-only too, and a cmdlet run on a session connected
     with -ReadWrite keeps writing. Connect-OER again with another mode signs in again. The alias is
     -Write. A first consent asks only for read permissions without it; the token can still carry write
     permissions consented earlier or granted to an application, so the module's refusal, not the

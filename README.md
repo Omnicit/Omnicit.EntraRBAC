@@ -164,8 +164,8 @@ automatically on first use.
 A session is **read-only** unless you ask for more. `Connect-OER` without `-ReadWrite` signs in
 read-only: a delegated sign-in (interactive or device code) asks Microsoft Entra only for read
 permissions (for example `Group.Read.All`, `RoleManagement.Read.Directory`, `Directory.Read.All`),
-and the module sends no write request on the session. A cmdlet that writes is refused with
-`ReadOnlySession`, before anything is sent. A cmdlet's own first sign-in (no `Connect-OER`) is
+and the module sends no write request on the session. A cmdlet's write request is refused with
+`ReadOnlySession` before it is sent. A cmdlet's own first sign-in (no `Connect-OER`) is
 read-only too. `Connect-OER -ReadWrite` (alias `-Write`) signs in with write permissions, and every
 OER cmdlet on that session writes as before.
 

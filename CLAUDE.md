@@ -603,6 +603,7 @@ unless `Access` is exactly `'ReadWrite'`: fail closed, a missing state or mode i
 (`getByIds`, `getMemberGroups`, ARM `getEntities`) never, everything else always. Never claim the
 token is read-only: a delegated token can carry write scopes consented earlier.
 `Why: docs/development/rationale.md#read-only-session`
+
 **A tenant named by domain is looked up before any token request, and checked like a GUID.**
 `Initialize-OERAuth` resolves every requested tenant that is neither a GUID nor `organizations`
 through `Resolve-OERTenantDomain`. A failed lookup refuses the sign-in with `TenantResolutionFailed`
