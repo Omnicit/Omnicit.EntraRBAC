@@ -159,6 +159,50 @@ Connect-OER -TenantAlias contoso
 Calling `Connect-OER` explicitly is optional -- all OER cmdlets call `Initialize-OERAuth`
 automatically on first use.
 
+#### Read-only by default
+
+A session is **read-only** unless you ask for more. `Connect-OER` without `-ReadWrite` signs in
+read-only: a delegated sign-in (interactive or device code) asks Microsoft Entra only for read
+permissions (for example `Group.Read.All`, `RoleManagement.Read.Directory`, `Directory.Read.All`),
+and the module sends no write request on the session. A cmdlet that writes is refused with
+`ReadOnlySession`, before anything is sent. A cmdlet's own first sign-in (no `Connect-OER`) is
+read-only too. `Connect-OER -ReadWrite` (alias `-Write`) signs in with write permissions, and every
+OER cmdlet on that session writes as before.
+
+**Existing scripts that write must add `-ReadWrite` to `Connect-OER`.** A script that signed in
+with `Connect-OER` (or with no `Connect-OER` at all) and then created, changed or removed anything
+now needs `Connect-OER -ReadWrite`.
+
+```powershell
+# Read-only (default): inventory, Get-* cmdlets, Test-OERStructure, Invoke-OERStructure -WhatIf
+Connect-OER -TenantId 'contoso.onmicrosoft.com'
+
+# Ask for write permissions: built-in Microsoft Graph Command Line Tools client
+Connect-OER -TenantId 'contoso.onmicrosoft.com' -ReadWrite
+
+# The same with your own app registration
+Connect-OER -TenantId 'contoso.onmicrosoft.com' -ClientId '<appId>' -Interactive -ReadWrite
+
+# App-only automation that writes (certificate)
+Connect-OER -TenantId 'contoso.onmicrosoft.com' -ClientId '<appId>' -CertificatePath './certs/app.pfx' -ReadWrite
+```
+
+`Invoke-OERStructure -WhatIf` plans on a read-only session as it always has, since its reads are
+GET requests; a real run on a read-only session has each write refused with `ReadOnlySession` and
+writes nothing. Running `Connect-OER -ReadWrite` on a read-only session signs in again and requests
+the write permissions; `Connect-OER` without it on a read-write session returns to read-only.
+`Get-OERRequiredScope` still reports the least-privilege permission per cmdlet; a cmdlet that
+writes needs a session connected with `-ReadWrite` as well.
+
+What read-only does and does not guarantee: the module sends no write request on a read-only
+session. For app-only sign-ins (client secret, certificate, managed identity) and for Azure Resource
+Manager, the token carries whatever the application or identity has been granted and cannot be
+narrowed per request, so read-only is enforced by the module alone. A delegated token can also carry
+write permissions consented earlier (the Microsoft identity platform returns previously consented
+permissions), so do not read a read-only session as a read-only token. What a read-only delegated
+sign-in does guarantee is that a first consent asks only for read permissions. To limit what a
+token can do at all, grant the application only read permissions.
+
 A PowerShell started with `pwsh -NonInteractive` declares that nobody can answer a prompt, so the
 module does not start an interactive (browser) sign-in there: it refuses it with
 `InteractiveSignInUnavailable`, before any

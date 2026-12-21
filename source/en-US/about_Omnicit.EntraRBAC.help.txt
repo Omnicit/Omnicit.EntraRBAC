@@ -16,6 +16,27 @@ LONG DESCRIPTION
     Cmdlets that reach Azure Resource Manager need an ARM token; pass -IncludeARM to
     Connect-OER to acquire one up front.
 
+    A session is read-only unless you ask for more. Connect-OER without -ReadWrite
+    (alias -Write) signs in read-only: a delegated sign-in, with the built-in
+    Microsoft Graph Command Line Tools client or your own -ClientId, asks only for
+    read permissions, and the module sends no write request on the session; a cmdlet
+    that writes is refused with ReadOnlySession. A cmdlet's own first sign-in is
+    read-only too. Existing scripts that write must add -ReadWrite to Connect-OER:
+
+        Connect-OER -TenantId 'contoso.onmicrosoft.com'
+        Connect-OER -TenantId 'contoso.onmicrosoft.com' -ReadWrite
+        Connect-OER -TenantId 'contoso.onmicrosoft.com' -ClientId '<appId>' -ReadWrite
+
+    Invoke-OERStructure -WhatIf plans on a read-only session as always; a real run
+    has each write refused and writes nothing. Connect-OER -ReadWrite on a read-only
+    session signs in again for the write permissions; Connect-OER without it on a
+    read-write session returns to read-only. A cmdlet that writes needs a session
+    connected with -ReadWrite, whatever Get-OERRequiredScope reports as its least
+    privilege. The guarantee is that the module sends no write request: an app-only
+    token (secret, certificate, managed identity) and an ARM token cannot be
+    narrowed per request, and a delegated token can carry write permissions
+    consented earlier, so a read-only session is not a read-only token.
+
     All state-changing cmdlets support -WhatIf and -Confirm. Deletions of high-value
     objects use ConfirmImpact High and warn before the destructive call.
 

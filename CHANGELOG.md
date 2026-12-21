@@ -7,9 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-No changes to the module since 1.7.4. A preview published from this point differs from 1.7.4 only in
-documentation, tests or the build.
+Sessions are now read-only by default. `Connect-OER` without the new `-ReadWrite` switch (alias
+`-Write`) signs in read-only: an interactive or device code sign-in asks Microsoft Entra only for
+read permissions, with the built-in Microsoft Graph Command Line Tools app and with your own
+`-ClientId` alike, and the module sends no write request on the session. A cmdlet that would write
+is refused with `ReadOnlySession` before anything is sent, and a cmdlet's own first sign-in (no
+`Connect-OER`) is read-only too.
 
+This changes the default for existing scripts: a script that creates, changes or removes anything
+must now sign in with `Connect-OER -ReadWrite`, which requests the write permissions as before
+(`-ReadWrite` also works for a client secret, certificate or managed identity sign-in). Running
+`Connect-OER -ReadWrite` on a read-only session signs in again for the write permissions; a plain
+`Connect-OER` on a read-write session returns to read-only. `Invoke-OERStructure -WhatIf` plans on a
+read-only session as before; a real run has each write refused and writes nothing.
+
+Read-only is enforced by the module: it sends no write request. An app-only token (secret,
+certificate, managed identity) and an Azure token carry what the application or identity was
+granted and cannot be narrowed per request, and a delegated token can carry write permissions
+consented earlier, so do not read a read-only session as a read-only token.
 ## [1.7.4] - 2026-11-15
 
 `Invoke-OERStructure` in a background job (`Start-Job`) now refuses a run that would prompt with

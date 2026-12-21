@@ -16603,3 +16603,39 @@ catalog to a name another carries (400 on create, 409 on rename); `AmbiguousCata
 mocked tests only. (c) Without `-Catalog` a name two catalogs share is still refused as ambiguous: the
 tenant-wide behaviour is deliberately unchanged. (d) A package id read costs one `$expand=catalog`
 read with `-Catalog`, where it cost the `$select=id` existence read without it.
+
+---
+
+## read-only-session
+
+Connect-OER used to request every write permission the module might need, on every sign-in, so a
+person who only wanted to look at a tenant consented to (and held a token for) the right to change it.
+A session now carries an access mode, `Read` by default, and `Connect-OER -ReadWrite` (alias `-Write`)
+is the one way to ask for write permissions. The default changes for existing scripts on purpose: a
+read-only default that a script can silently outgrow is the point, so a script that writes names it.
+
+**Scopes (delegated).** The read list mirrors the write list one-for-one with a read permission in place of each write
+one, so the cmdlets' reads keep working. It applies to the built-in
+Microsoft Graph Command Line Tools client and to a caller's own `-ClientId` alike. `Get-OERGraphScopeSet`
+owns both lists so the two cannot drift.
+
+**Honest limit.** Microsoft identity platform returns scopes the user consented to earlier, so a
+delegated token requested read-only can still carry write scopes; an app-only token carries whatever
+the application was granted and takes no per-request scopes; an ARM token has none either. So the
+token is never claimed to be read-only. The guarantee is the transport guard: both transports refuse
+every write request on a session whose mode is not exactly `ReadWrite`, before the token is
+materialized, with `ReadOnlySession`. It fails closed: a state with no mode, or no state, is
+read-only for a write. A first consent asks only for read permissions.
+
+**What is a write.** `Test-OERWriteRequest` owns it: GET is a read, and so are the three POSTs that
+only read (Graph `getByIds` and `getMemberGroups`, ARM `getEntities`); every other method and path is
+a write, including a POST that activates a directory role from its template. An unknown shape is a
+write, so a new read POST must be added to the owner to work on a read-only session.
+
+**Cache and identity.** The mode is part of the cache decision (a different mode signs in again, so
+`-ReadWrite` after a read-only connect requests the write scopes) but not of the sign-in identity or
+the account checks: switching mode is not switching account or tenant, so the supersession and
+account refusals are unaffected.
+
+**Invoke-OERStructure** needs no special case: `-WhatIf` reads only, and a real run on a read-only
+session has each write refused.
