@@ -517,6 +517,7 @@ Describe 'Connect-OER' {
                     AuthMethod       = 'Interactive'
                     ClientId         = ''
                     Environment      = 'Global'
+                    Access           = 'Read'
                     Account          = 'user@contoso'
                     GraphTokenExpiry = [DateTime]::UtcNow.AddHours(1)
                     ArmToken         = $null
@@ -547,6 +548,7 @@ Describe 'Connect-OER' {
                     AuthMethod       = 'ClientSecret'
                     ClientId         = 'app-c'
                     Environment      = 'Global'
+                    Access           = 'Read'
                     Account          = 'sp'
                     GraphTokenExpiry = [DateTime]::UtcNow.AddHours(1)
                     ArmToken         = $null
@@ -623,7 +625,7 @@ Describe 'Connect-OER -Environment' {
     # switch is never bound positionally, so -Force (declared after -Environment) disturbs no
     # positional argument regardless of where it lands -- it is still declared last on the same
     # "newest parameter last" convention.
-    It 'declares the newest parameters last: -Environment, then -Force' {
+    It 'declares the newest parameters last: -Environment, -Force, then -ReadWrite' {
         $CommandAst = (Get-Command -Name Connect-OER -Module $script:moduleName).ScriptBlock.Ast
         $ParamBlock = if ($CommandAst -is [System.Management.Automation.Language.FunctionDefinitionAst]) {
             $CommandAst.Body.ParamBlock
@@ -635,8 +637,10 @@ Describe 'Connect-OER -Environment' {
 
         $Names | Should -Contain 'Environment'
         $Names | Should -Contain 'Force'
-        $Names[-1] | Should -Be 'Force'
-        $Names[-2] | Should -Be 'Environment'
+        $Names | Should -Contain 'ReadWrite'
+        $Names[-1] | Should -Be 'ReadWrite'
+        $Names[-2] | Should -Be 'Force'
+        $Names[-3] | Should -Be 'Environment'
     }
 
     It 'rejects a cloud that Get-OERCloudEndpoint has no row for' {
@@ -883,5 +887,114 @@ Describe 'Connect-OER over the Graph SDK session (A18)' {
         Should -Invoke -ModuleName $script:moduleName Get-AzToken -Times 2 -Exactly
         Should -Invoke -ModuleName $script:moduleName Connect-MgGraph -Times 2 -Exactly
         InModuleScope $script:moduleName { Get-OERGraphSessionState } | Should -Be 'Own'
+    }
+}
+
+Describe 'Connect-OER access mode (read-only sessions)' {
+    # D2: Connect-OER passes -Access explicitly, 'Read' by default and 'ReadWrite' with -ReadWrite
+    # (alias -Write), in every parameter set.
+    BeforeAll {
+        function script:Get-ReadWriteCase {
+            param([string]$Set, [switch]$Write)
+            $P = switch ($Set) {
+                'Interactive'           { @{ TenantId = 'contoso'; Interactive = $true } }
+                'DeviceCode'            { @{ TenantId = 'contoso'; DeviceCode = $true } }
+                'ClientSecret'          { @{ TenantId = 'contoso'; ClientId = 'cid'; ClientSecret = (ConvertTo-SecureString 'NOT-A-REAL-SECRET' -AsPlainText -Force) } }
+                'ClientCertificatePath' { @{ TenantId = 'contoso'; ClientId = 'cid'; CertificatePath = 'C:\certs\app.pfx' } }
+                'ManagedIdentity'       { @{ ManagedIdentity = $true } }
+                'ByAlias'               { @{ TenantAlias = 'rwcorp'; ProfileBasePath = (Join-Path $TestDrive 'RwProfiles') } }
+            }
+            if ($Write) { $P.ReadWrite = $true }
+            $P
+        }
+    }
+
+    It 'signs in with Access Read by default in the <Set> parameter set' -ForEach @(
+        @{ Set = 'Interactive' }, @{ Set = 'DeviceCode' }, @{ Set = 'ClientSecret' },
+        @{ Set = 'ClientCertificatePath' }, @{ Set = 'ManagedIdentity' }, @{ Set = 'ByAlias' }
+    ) {
+        Mock -ModuleName $script:moduleName Initialize-OERAuth {}
+        New-OERConfiguration -TenantAlias rwcorp -TenantId 'tid-rw' -BasePath (Join-Path $TestDrive 'RwProfiles') -ErrorAction SilentlyContinue | Out-Null
+        $P = Get-ReadWriteCase -Set $Set
+
+        Connect-OER @P
+
+        Should -Invoke -ModuleName $script:moduleName Initialize-OERAuth -Times 1 -Exactly -ParameterFilter { $Access -eq 'Read' }
+        Should -Invoke -ModuleName $script:moduleName Initialize-OERAuth -Times 0 -ParameterFilter { $Access -eq 'ReadWrite' }
+    }
+
+    It 'signs in with Access ReadWrite with -ReadWrite in the <Set> parameter set' -ForEach @(
+        @{ Set = 'Interactive' }, @{ Set = 'DeviceCode' }, @{ Set = 'ClientSecret' },
+        @{ Set = 'ClientCertificatePath' }, @{ Set = 'ManagedIdentity' }, @{ Set = 'ByAlias' }
+    ) {
+        Mock -ModuleName $script:moduleName Initialize-OERAuth {}
+        New-OERConfiguration -TenantAlias rwcorp -TenantId 'tid-rw' -BasePath (Join-Path $TestDrive 'RwProfiles') -ErrorAction SilentlyContinue | Out-Null
+        $P = Get-ReadWriteCase -Set $Set -Write
+
+        Connect-OER @P
+
+        Should -Invoke -ModuleName $script:moduleName Initialize-OERAuth -Times 1 -Exactly -ParameterFilter { $Access -eq 'ReadWrite' }
+        Should -Invoke -ModuleName $script:moduleName Initialize-OERAuth -Times 0 -ParameterFilter { $Access -eq 'Read' }
+    }
+
+    It 'accepts -Write as an alias of -ReadWrite' {
+        Mock -ModuleName $script:moduleName Initialize-OERAuth {}
+
+        Connect-OER -TenantId 'contoso' -Write
+
+        Should -Invoke -ModuleName $script:moduleName Initialize-OERAuth -Times 1 -Exactly -ParameterFilter { $Access -eq 'ReadWrite' }
+    }
+
+    It 'declares -ReadWrite with the alias Write in every parameter set' {
+        $Command = Get-Command -Name Connect-OER -Module $script:moduleName
+        $Command.Parameters['ReadWrite'].Aliases | Should -Contain 'Write'
+        foreach ($Set in $Command.ParameterSets) {
+            $Set.Parameters.Name | Should -Contain 'ReadWrite' -Because "parameter set $($Set.Name) must accept it"
+        }
+    }
+
+    It 'forwards -ReadWrite with the certificate object on the ClientCertificate parameter set' {
+        Mock -ModuleName $script:moduleName Initialize-OERAuth {}
+        $Key = [System.Security.Cryptography.ECDsa]::Create([System.Security.Cryptography.ECCurve+NamedCurves]::nistP256)
+        try {
+            $Request = [System.Security.Cryptography.X509Certificates.CertificateRequest]::new(
+                'CN=oer-test', $Key, [System.Security.Cryptography.HashAlgorithmName]::SHA256)
+            $Cert = $Request.CreateSelfSigned([System.DateTimeOffset]::UtcNow.AddDays(-1), [System.DateTimeOffset]::UtcNow.AddDays(1))
+
+            Connect-OER -TenantId 'contoso' -ClientId 'cid' -Certificate $Cert -ReadWrite
+
+            Should -Invoke -ModuleName $script:moduleName Initialize-OERAuth -Times 1 -Exactly -ParameterFilter {
+                $AuthMethod -eq 'ClientCertificate' -and $Access -eq 'ReadWrite'
+            }
+        }
+        finally {
+            if ($Cert) { $Cert.Dispose() }
+            $Key.Dispose()
+        }
+    }
+
+    It 'requests the read scopes with no switch and the write scopes after -ReadWrite, with the real sign-in and its own -ClientId' {
+        InModuleScope $script:moduleName { $script:_OERAuthState = $null; $script:_OERLastTokenRequest = $null; $script:_OERInteractiveCredential = $null }
+        $script:RwCalls = [System.Collections.Generic.List[object]]::new()
+        Mock -ModuleName $script:moduleName Get-AzToken {
+            param($ClientId, $ClientSecret, $Resource, $Tenant, $ErrorAction, $Interactive,
+                  $DeviceCode, $ManagedIdentity, $ClientCertificate, $ClientCertificatePath,
+                  $Scope, $Force, $Claim)
+            $script:RwCalls.Add([pscustomobject]@{ ClientId = $ClientId; Scope = @($Scope) })
+            [pscustomobject]@{ Token = 'NOT-A-REAL-TOKEN'; ExpiresOn = [DateTimeOffset]::UtcNow.AddHours(1); Identity = 'u@contoso.com'; TenantId = 'contoso' }
+        }
+        Mock -ModuleName $script:moduleName Connect-MgGraph { }
+        Mock -ModuleName $script:moduleName Resolve-OERTenantDomain { '11111111-1111-1111-1111-111111111111' }
+
+        Connect-OER -TenantId 'contoso' -Interactive -ClientId 'my-app-id'
+        Connect-OER -TenantId 'contoso' -Interactive -ClientId 'my-app-id' -Write
+        Connect-OER -TenantId 'contoso' -Interactive -ClientId 'my-app-id'
+
+        $script:RwCalls.Count | Should -Be 3
+        @($script:RwCalls | ForEach-Object { $_.ClientId } | Select-Object -Unique) | Should -Be @('my-app-id')
+        @($script:RwCalls[0].Scope | Where-Object { $_ -match 'ReadWrite' }) | Should -BeNullOrEmpty
+        $script:RwCalls[1].Scope | Should -Contain 'Group.ReadWrite.All'
+        @($script:RwCalls[2].Scope | Where-Object { $_ -match 'ReadWrite' }) | Should -BeNullOrEmpty
+        (InModuleScope $script:moduleName { $script:_OERAuthState.Access }) | Should -BeExactly 'Read'
     }
 }
