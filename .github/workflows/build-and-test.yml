@@ -162,8 +162,13 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: test-results-${{ matrix.os }}
-          path: output/testResults/
+          # PesterObject_*.xml is the serialized Pester run: about nine tenths of this artifact, and
+          # nothing reads it after the Test step. NUnitXml and JaCoCo hold the results and coverage.
+          path: |
+            output/testResults/
+            !output/testResults/PesterObject_*.xml
           if-no-files-found: ignore
+          retention-days: 7
 
       # ---------------------------------------------------------------------------------------
       # Everything below runs on the ubuntu-latest leg alone, and only when that leg's Test step
@@ -195,6 +200,9 @@ jobs:
           # error, not ignore: a missing artefact here would surface as an unexplained failure two
           # jobs later.
           if-no-files-found: error
+          # 30 days outside pull requests: GitHub allows a re-run for 30 days, and re-running the failed
+          # publish job reuses this artifact. A pull request never publishes, so 3 days is enough there.
+          retention-days: ${{ github.event_name == 'pull_request' && 3 || 30 }}
 
   # -------------------------------------------------------------------------------------------
   # package: proof, on the pull request, that the artefact is publishable. It runs on every push
